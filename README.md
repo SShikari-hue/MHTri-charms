@@ -14,14 +14,20 @@ game's random number generator **live** from Dolphin's memory.
 
 1. Download the file for your system from the [*Releases*](../../releases) page and run it (nothing to install).
 2. Add the items you are delivering, in order: Mystery, Shining or Timeworn Charm, Rustshard, Ancient Shard.
-3. Set what you want: minimum slots, a skill with minimum points, or (for shards) ancient weapons only.
+3. Set what you want: minimum slots and up to two skills with their minimum points (both on the same charm),
+   or, for shards, ancient weapons only.
 4. With the game running in Dolphin the app shows what you get if you press A on the current cycle and the
-   next good results, with how many cycles (1/30 s each) away they are.
+   good results, with how many cycles (1/30 s each) away they are. *Order: soonest* lists them in time order;
+   *best* searches the whole 3-minute loop and puts the strongest first (more points in the wanted skills,
+   then more slots), each with the time until it comes up.
+5. It also says how often the target comes up, and when a target can't come out at all (the generator only
+   reaches about 30% of the charms in the game's tables) it shows the highest points actually reachable.
 
 ## How to get the result you want (no cheats)
 
 **With the timer (game keeps running).** On the quest result screen, on the equipment page, press
-**Start timer**. The app picks the next good result at least 3 seconds away and counts down to the exact moment
+**Start timer**, or click a result in the list to aim at that one. The app takes the next good result at
+least 3 seconds away (or the next time the clicked one comes up) and counts down to the exact moment
 to press A, with a bar sliding towards a line and beeps at -2, -1 and 0 s. Press A when the bar touches the
 line. Right after, it reads from Dolphin's memory on which cycle the draw happened and tells you if you were
 early or late, and by how many milliseconds; your latency is corrected automatically for the next try.
@@ -65,12 +71,13 @@ On Linux: `chmod +x MHTri-charms-linux-*.AppImage`, then double-click it (works 
 `charms_portable.py` is the same tool without a window: one file, only Python 3 needed, same results as the app.
 
     python charms_portable.py --items 442,442 --slots 2 --watch     two Timeworn Charms, 2+ slots, live
-    python charms_portable.py --items 442 --skill attack --points 5  a skill with at least +5
+    python charms_portable.py --items 442 --skill attack --points 5 --order best   strongest first
     python charms_portable.py --items 110 --watch                    Rustshard: next ancient weapons
 
     python charms_portable.py --items 442 --slots 3 --timer          countdown to the moment to press A
+    python charms_portable.py --items 442 --skill attack --order best --timer --pick 2   timer on result 2
 
-`--help` lists the other options (`--latency`, `--delay`, `--count`, `--any-weapon`, `--seed`, `--save`...).
+`--help` lists the other options (`--skill2`, `--points2`, `--latency`, `--delay`, `--count`, `--any-weapon`, `--seed`, `--save`...).
 
 ## From source
 

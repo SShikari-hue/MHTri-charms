@@ -8,8 +8,8 @@ and North American (RMHE08) versions. Only Python 3 is needed.
 
   python charms_portable.py --items 442,442 --slots 2 --watch
         two Timeworn Charms, at least 2 slots, live list of the next good cycles
-  python charms_portable.py --items 442 --skill "Evade" --points 5
-        a Timeworn Charm with at least +5 in a skill whose name contains "Evade"
+  python charms_portable.py --items 442 --skill "Attack" --points 5 --skill2 "Guard" --order best
+        a Timeworn Charm with Attack +5 or more and any Guard bonus, the strongest ones first
   python charms_portable.py --items 110 --watch
         a Rustshard: the next cycles that give an ancient weapon
 Items: 440 Mystery Charm, 441 Shining Charm, 442 Timeworn Charm, 110 Rustshard, 111 Ancient Shard
@@ -111,31 +111,82 @@ def item_name(D, it, lang='en'):
 def skill_names(D, lang='en'):
     return sorted(((int(k), v[lang]) for k, v in D['talisman']['skills'].items()), key=lambda x: x[1])
 
+def wanted(target):
+    sk = list(target.get('skills') or [])
+    if target.get('skill'):
+        sk.append((target['skill'], target.get('points', 1)))
+    return [(i, p) for i, p in sk if i]
+
 def matches(x, target):
     if x['type'] == 'weapon':
         return x['ancient'] if target.get('ancient', True) else True
     if x['slots'] < target.get('slots', 0):
         return False
-    sk = target.get('skill')
-    if sk:
-        return any((i == sk and p >= target.get('points', 1) for i, p in x['skills']))
-    return True
+    have = dict(x['skills'])
+    return all((have.get(i, -99) >= p for i, p in wanted(target)))
 
 def hit(results, target):
     return any((matches(x, target) for x in results))
 
-def plan(D, ch1, items, target, delay=DELAY, horizon=5400, limit=12):
+def score(results, target):
+    ids = {i for i, _ in wanted(target)}
+    best = None
+    for x in results:
+        if not matches(x, target):
+            continue
+        if x['type'] == 'weapon':
+            sc = (1, 0, 0)
+        else:
+            sc = (sum((p for i, p in x['skills'] if i in ids)), x['slots'], sum((p for _, p in x['skills'] if p > 0)))
+        best = sc if best is None or sc > best else best
+    return best
+
+def key(results):
+    return tuple(((x['type'], x.get('id'), x.get('kind'), x.get('slots'), tuple(x.get('skills', ()))) for x in results))
+LOOP = 5400
+_SEQ = []
+_v = 16
+for _ in range(LOOP):
+    _SEQ.append(_v)
+    _v = lcg(_v)
+_POS = {v: i for i, v in enumerate(_SEQ)}
+_CACHE = {}
+
+def loop_results(D, items):
+    k = tuple(items)
+    if k not in _CACHE:
+        _CACHE.clear()
+        _CACHE[k] = [appraise(D, v, items) for v in _SEQ]
+    return _CACHE[k]
+
+def plan(D, ch1, items, target, delay=DELAY, limit=12, order='soon'):
     v = advance(ch1, delay)
-    now = appraise(D, v, items)
-    hits = []
-    for k in range(horizon):
-        res = now if k == 0 else appraise(D, v, items)
-        if hit(res, target):
-            hits.append((k, res))
-            if len(hits) >= limit:
-                break
-        v = lcg(v)
-    return {'now': now, 'hits': hits}
+    if v not in _POS:
+        res = []
+        for k in range(LOOP):
+            res.append(appraise(D, v, items))
+            v = lcg(v)
+        p0, table = (0, res)
+    else:
+        p0, table = (_POS[v], loop_results(D, items))
+    now = table[p0]
+    hits, seen = ([], set())
+    for k in range(LOOP):
+        r = table[(p0 + k) % LOOP]
+        if hit(r, target):
+            if order == 'best':
+                kk = key(r)
+                if kk in seen:
+                    continue
+                seen.add(kk)
+            hits.append((k, r))
+    count = len(hits) if order == 'soon' else sum((1 for r in table if hit(r, target)))
+    if order == 'best':
+        hits.sort(key=lambda h: (tuple((-x for x in score(h[1], target))), h[0]))
+    best_points = {}
+    for i, _ in wanted(target):
+        best_points[i] = max((p for r in table for x in r if x['type'] == 'charm' for j, p in x['skills'] if j == i), default=None)
+    return {'now': now, 'hits': hits[:limit], 'count': count, 'best_points': best_points}
 
 def from_live(mem):
     if mem.region not in RING:
@@ -184,8 +235,8 @@ class CycleClock:
 
 class PressTimer:
 
-    def __init__(self, attach, D, items, target, delay=DELAY, latency_ms=0.0, lead=3.0):
-        self.attach, self.D, self.items, self.target = (attach, D, items, target)
+    def __init__(self, attach, D, items, target, delay=DELAY, latency_ms=0.0, lead=3.0, want=None):
+        self.attach, self.D, self.items, self.target, self.want = (attach, D, items, target, want)
         self.delay, self.latency, self.lead = (delay, latency_ms / 1000.0, lead)
         self.state, self.press_at, self.target_cycle, self.results = ('sync', None, None, None)
         self.pressed_cycle = self.error_cycles = self.error_ms = None
@@ -206,8 +257,11 @@ class PressTimer:
                 _time.sleep(0.001)
             f, ch1 = (mem.u32(frame_at), mem.u16(ring))
             period = self.clock.period()
-            p = plan(self.D, ch1, self.items, self.target, self.delay, limit=200)
-            pick = next(((k, r) for k, r in p['hits'] if k * period >= self.lead), None)
+            p = plan(self.D, ch1, self.items, self.target, self.delay, limit=LOOP)
+            ok = (lambda r: key(r) == self.want) if self.want else lambda r: True
+            pick = next(((k, r) for k, r in p['hits'] if k * period >= self.lead and ok(r)), None)
+            if pick is None and self.want:
+                pick = next(((k + LOOP, r) for k, r in p['hits'] if ok(r)), None)
             if pick is None:
                 self.state = 'lost'
                 return
@@ -822,19 +876,30 @@ def show(st, a, target, items):
     else:
         print(INK('Channel 1 = %d  ·  cycle %d' % (st['ch1'], st['frame']), DIM))
     print(INK('Items: %s   delay: %d cycles' % (', '.join(cc.item_name(D, i) for i in items), a.delay), DIM))
-    p = cc.plan(D, st['ch1'], items, target, a.delay, limit=a.count)
+    p = cc.plan(D, st['ch1'], items, target, a.delay, limit=a.count, order=a.order)
     desc = lambda res: '  ·  '.join(cc.describe(D, x) for x in res)
     print()
     print(INK('If you press A on this cycle:', DIM))
     print('  ' + INK(desc(p['now']), GOLD if cc.hit(p['now'], target) else BOLD))
     print()
-    print(INK('Next good results:', BOLD))
-    if not p['hits']:
-        print('  No good result in a full loop (3 minutes): widen the target.')
-    for k, res in p['hits']:
+    print(INK('Good results%s:' % (' (strongest first)' if a.order == 'best' else ''), BOLD))
+    if p['count']:
+        print(INK('  %d good cycles out of 5400 (one every %.1f s on average). --timer --pick N times result N.' % (
+            p['count'], 180.0 / p['count']), DIM))
+    else:
+        names = dict(cc.skill_names(D))
+        need = dict(target['skills'])
+        why = ['%s reaches %+d at most' % (names[i], bp) if bp is not None else '%s never comes out' % names[i]
+               for i, bp in p['best_points'].items() if bp is None or bp < need[i]]
+        if not why and need:
+            why = ['they never come out together on one charm']
+        print('  ' + ('These items never give it: %s.' % '; '.join(why) if why else
+                      'No good result in a full loop (3 minutes): widen the target.'))
+    for n, (k, res) in enumerate(p['hits'], 1):
         when = INK('%-15s' % 'NOW', GOLD) if k == 0 else \
             INK('%-15s' % ('in %d cycle%s' % (k, '' if k == 1 else 's')), ORANGE if k <= 30 else DIM)
-        print('  %s %s  %s' % (when, '%6s' % ('' if k == 0 else '%.1fs' % (k / 30.0)), desc(res)))
+        secs = '' if k == 0 else ('%.1fs' % (k / 30.0) if k < 1800 else '%d:%02d' % divmod(round(k / 30), 60))
+        print('  %2d. %s %6s  %s' % (n, when, secs, desc(res)))
 
 
 def watch(a, src, target, items):
@@ -867,7 +932,14 @@ def run_timer(a, target, items):
             sys.exit('--timer needs the game running in Dolphin.')
     except PermissionError:
         sys.exit('macOS does not allow reading Dolphin\'s memory: run this with sudo.')
-    tm = cc.PressTimer(attach, D, items, target, a.delay, a.latency, a.lead)
+    want = None
+    if a.pick:
+        st = cc.from_live(attach())
+        hits = cc.plan(D, st['ch1'], items, target, a.delay, limit=a.count, order=a.order)['hits']
+        if not 1 <= a.pick <= len(hits):
+            sys.exit('--pick must be between 1 and %d (the numbers in the list)' % len(hits))
+        want = cc.key(hits[a.pick - 1][1])
+    tm = cc.PressTimer(attach, D, items, target, a.delay, a.latency, a.lead, want=want)
     print('Measuring Dolphin\'s clock...', flush=True)
     beeps = set()
     try:
@@ -917,6 +989,10 @@ def main(argv=None):
     ap.add_argument('--slots', type=int, default=0, choices=(0, 1, 2, 3), help='minimum charm slots')
     ap.add_argument('--skill', help='wanted skill (English name or part of it)')
     ap.add_argument('--points', type=int, default=1, help='minimum points in --skill (default 1)')
+    ap.add_argument('--skill2', help='a second wanted skill, on the same charm')
+    ap.add_argument('--points2', type=int, default=1, help='minimum points in --skill2 (default 1)')
+    ap.add_argument('--order', choices=('soon', 'best'), default='soon', help='list the soonest or the strongest first')
+    ap.add_argument('--pick', type=int, help='--timer: time result N of the list instead of the first one')
     ap.add_argument('--any-weapon', action='store_true', help='for shards, accept any weapon (default: ancient only)')
     ap.add_argument('--delay', type=int, default=cc.DELAY, help='cycles between pressing A and the draw (default 4)')
     ap.add_argument('--count', type=int, default=8, help='how many good results to list (default 8)')
@@ -932,7 +1008,8 @@ def main(argv=None):
     items = parse_items(a.items)
     if not items:
         sys.exit('no items given')
-    target = {'slots': a.slots, 'skill': parse_skill(a.skill), 'points': a.points, 'ancient': not a.any_weapon}
+    skills = [(parse_skill(a.skill), a.points), (parse_skill(a.skill2), a.points2)]
+    target = {'slots': a.slots, 'skills': [x for x in skills if x[0]], 'ancient': not a.any_weapon}
     if a.seed is not None:
         return show({'ch1': a.seed, 'frame': 0, 'source': 'Channel 1 = %d (entered by hand)' % a.seed}, a, target, items)
     src = Source(a)

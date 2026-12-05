@@ -108,16 +108,23 @@ def skill_names(D, lang='en'):
     return sorted(((int(k), v[lang]) for k, v in D['talisman']['skills'].items()), key=lambda x: x[1])
 
 
+def wanted(target):
+    """[(skill id, min points)] asked for; accepts the old single 'skill'/'points' form too"""
+    sk = list(target.get('skills') or [])
+    if target.get('skill'):
+        sk.append((target['skill'], target.get('points', 1)))
+    return [(i, p) for i, p in sk if i]
+
+
 def matches(x, target):
-    """target = {'slots': min slots, 'skill': skill id or None, 'points': min points, 'ancient': bool}"""
+    """target = {'slots': min slots, 'skills': [(skill id, min points), ...] (all on the same charm),
+                 'ancient': ancient weapons only (shards)}"""
     if x['type'] == 'weapon':
         return x['ancient'] if target.get('ancient', True) else True
     if x['slots'] < target.get('slots', 0):
         return False
-    sk = target.get('skill')
-    if sk:
-        return any(i == sk and p >= target.get('points', 1) for i, p in x['skills'])
-    return True
+    have = dict(x['skills'])
+    return all(have.get(i, -99) >= p for i, p in wanted(target))
 
 
 def hit(results, target):
@@ -125,22 +132,80 @@ def hit(results, target):
     return any(matches(x, target) for x in results)
 
 
-def plan(D, ch1, items, target, delay=DELAY, horizon=5400, limit=12):
-    """What you get if you press A now and in the next cycles.
+def score(results, target):
+    """how good a matching draw is: points in the wanted skills, then slots, then all positive points"""
+    ids = {i for i, _ in wanted(target)}
+    best = None
+    for x in results:
+        if not matches(x, target):
+            continue
+        if x['type'] == 'weapon':
+            sc = (1, 0, 0)
+        else:
+            sc = (sum(p for i, p in x['skills'] if i in ids), x['slots'], sum(p for _, p in x['skills'] if p > 0))
+        best = sc if best is None or sc > best else best
+    return best
 
-    Returns {'now': results if A is pressed on this cycle, 'hits': [(cycles to wait, results)] up to `limit`}.
-    Pressing A when channel 1 is ch1 starts the draws `delay` cycles later, from advance(ch1, delay)."""
+
+def key(results):
+    """comparable identity of a draw"""
+    return tuple((x['type'], x.get('id'), x.get('kind'), x.get('slots'), tuple(x.get('skills', ()))) for x in results)
+
+
+LOOP = 5400
+_SEQ = []
+_v = 16
+for _ in range(LOOP):
+    _SEQ.append(_v)
+    _v = lcg(_v)
+_POS = {v: i for i, v in enumerate(_SEQ)}
+_CACHE = {}
+
+
+def loop_results(D, items):
+    """results for every starting value of the 5400-value loop (cached per item list)"""
+    k = tuple(items)
+    if k not in _CACHE:
+        _CACHE.clear()
+        _CACHE[k] = [appraise(D, v, items) for v in _SEQ]
+    return _CACHE[k]
+
+
+def plan(D, ch1, items, target, delay=DELAY, limit=12, order='soon'):
+    """What you get if you press A now and in the coming cycles (one full loop = 3 minutes).
+
+    Pressing A when channel 1 is ch1 starts the draws `delay` cycles later, from advance(ch1, delay).
+    order 'soon': good results in time order; 'best': each distinct good result once (its next occurrence),
+    strongest first. Returns {'now', 'hits': [(cycles to wait, results)], 'count': good cycles in the loop,
+    'best_points': {skill id: highest points it reaches with these items} (to explain impossible targets)}."""
     v = advance(ch1, delay)
-    now = appraise(D, v, items)
-    hits = []
-    for k in range(horizon):
-        res = now if k == 0 else appraise(D, v, items)
-        if hit(res, target):
-            hits.append((k, res))
-            if len(hits) >= limit:
-                break
-        v = lcg(v)
-    return {'now': now, 'hits': hits}
+    if v not in _POS:                                    # not on the usual loop: compute directly
+        res = []
+        for k in range(LOOP):
+            res.append(appraise(D, v, items))
+            v = lcg(v)
+        p0, table = 0, res
+    else:
+        p0, table = _POS[v], loop_results(D, items)
+    now = table[p0]
+    hits, seen = [], set()
+    for k in range(LOOP):
+        r = table[(p0 + k) % LOOP]
+        if hit(r, target):
+            if order == 'best':
+                kk = key(r)
+                if kk in seen:
+                    continue
+                seen.add(kk)
+            hits.append((k, r))
+    count = len(hits) if order == 'soon' else sum(1 for r in table if hit(r, target))
+    if order == 'best':
+        hits.sort(key=lambda h: (tuple(-x for x in score(h[1], target)), h[0]))
+    best_points = {}
+    for i, _ in wanted(target):
+        best_points[i] = max((p for r in table for x in r if x['type'] == 'charm' for j, p in x['skills'] if j == i),
+                             default=None)
+    return {'now': now, 'hits': hits[:limit], 'count': count, 'best_points': best_points}
 
 
 def from_live(mem):
@@ -213,8 +278,8 @@ class PressTimer:
              -> 'done' (result in `pressed_cycle` / `error_cycles` / `error_ms`) or 'lost' (no draw seen)
     """
 
-    def __init__(self, attach, D, items, target, delay=DELAY, latency_ms=0.0, lead=3.0):
-        self.attach, self.D, self.items, self.target = attach, D, items, target
+    def __init__(self, attach, D, items, target, delay=DELAY, latency_ms=0.0, lead=3.0, want=None):
+        self.attach, self.D, self.items, self.target, self.want = attach, D, items, target, want
         self.delay, self.latency, self.lead = delay, latency_ms / 1000.0, lead
         self.state, self.press_at, self.target_cycle, self.results = 'sync', None, None, None
         self.pressed_cycle = self.error_cycles = self.error_ms = None
@@ -237,8 +302,11 @@ class PressTimer:
             # 2. pick the first good result at least `lead` seconds away
             f, ch1 = mem.u32(frame_at), mem.u16(ring)
             period = self.clock.period()
-            p = plan(self.D, ch1, self.items, self.target, self.delay, limit=200)
-            pick = next(((k, r) for k, r in p['hits'] if k * period >= self.lead), None)
+            p = plan(self.D, ch1, self.items, self.target, self.delay, limit=LOOP)
+            ok = (lambda r: key(r) == self.want) if self.want else (lambda r: True)
+            pick = next(((k, r) for k, r in p['hits'] if k * period >= self.lead and ok(r)), None)
+            if pick is None and self.want:                 # only too close: take it on the next loop
+                pick = next(((k + LOOP, r) for k, r in p['hits'] if ok(r)), None)
             if pick is None:
                 self.state = 'lost'
                 return

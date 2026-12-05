@@ -21,10 +21,14 @@ def dm_attach():
 TEXT = {
     'it': {
         'items': 'Oggetti da consegnare (in ordine)', 'clear': 'Svuota', 'none_yet': 'nessuno: aggiungine almeno uno',
-        'target': 'Cosa cerchi', 'slots': 'Slot minimi', 'skill': 'Abilità', 'any': 'qualsiasi', 'points': 'punti ≥',
+        'target': 'Cosa cerchi', 'slots': 'Slot minimi', 'skill': 'Abilità', 'skill2': 'e abilità', 'any': 'qualsiasi',
+        'none': 'nessuna', 'points': 'punti ≥', 'order': 'Ordine', 'soon': 'più vicini', 'best': 'migliori',
+        'count': '%d cicli buoni su 5400 (uno ogni %.1f s in media).', 'click': 'Clicca un risultato per avviare il timer su quello.',
+        'impossible': 'Con questi oggetti non esce mai: %s.', 'max_pts': '%s arriva al massimo a %+d',
+        'never': '%s non esce mai', 'combo': 'insieme sullo stesso amuleto non escono mai',
         'ancient': 'Solo armi antiche (dai frammenti)', 'delay': 'Cicli fra A e l\'estrazione',
         'live_ch': 'Canale 1 = %d  ·  ciclo %d', 'saved_ch': 'Canale 1 nel salvataggio = %d',
-        'now': 'Se premi A in questo ciclo', 'next': 'Prossimi risultati buoni',
+        'now': 'Se premi A in questo ciclo', 'next': 'Risultati buoni',
         'in': 'fra %d cicli', 'in1': 'fra 1 ciclo', 'in_s': '(%.1f s)', 'now_hit': 'ADESSO', 'no_hit': 'Nessun risultato buono in un giro intero (3 minuti): allarga l\'obiettivo.',
         'need_live': 'Questo strumento serve dal vivo: il canale 1 cambia 30 volte al secondo. Avvia Monster Hunter Tri '
                      'in Dolphin; qui sotto vedi i risultati a partire dal valore salvato, cioè subito dopo il caricamento.',
@@ -48,10 +52,14 @@ TEXT = {
     },
     'en': {
         'items': 'Items you deliver (in order)', 'clear': 'Clear', 'none_yet': 'none: add at least one',
-        'target': 'What you want', 'slots': 'Min slots', 'skill': 'Skill', 'any': 'any', 'points': 'points ≥',
+        'target': 'What you want', 'slots': 'Min slots', 'skill': 'Skill', 'skill2': 'and skill', 'any': 'any',
+        'none': 'none', 'points': 'points ≥', 'order': 'Order', 'soon': 'soonest', 'best': 'best',
+        'count': '%d good cycles out of 5400 (one every %.1f s on average).', 'click': 'Click a result to start the timer on it.',
+        'impossible': 'These items never give it: %s.', 'max_pts': '%s reaches %+d at most',
+        'never': '%s never comes out', 'combo': 'they never come out together on one charm',
         'ancient': 'Ancient weapons only (from shards)', 'delay': 'Cycles between A and the draw',
         'live_ch': 'Channel 1 = %d  ·  cycle %d', 'saved_ch': 'Channel 1 in the save = %d',
-        'now': 'If you press A on this cycle', 'next': 'Next good results',
+        'now': 'If you press A on this cycle', 'next': 'Good results',
         'in': 'in %d cycles', 'in1': 'in 1 cycle', 'in_s': '(%.1f s)', 'now_hit': 'NOW', 'no_hit': 'No good result in a full loop (3 minutes): widen the target.',
         'need_live': 'This tool works live: channel 1 changes 30 times a second. Start Monster Hunter Tri in Dolphin; '
                      'below are the results from the saved value, i.e. right after loading.',
@@ -108,9 +116,15 @@ class CharmsApp(ui_kit.SaveApp):
 
     def opts(self):
         s = self.settings
-        return {'items': s.get('items', [442]), 'slots': s.get('slots', 0), 'skill': s.get('skill'),
-                'points': s.get('points', 1), 'ancient': s.get('ancient', True), 'delay': s.get('delay', cc.DELAY),
-                'latency': s.get('latency', 0)}
+        skills = [(s.get('skill'), s.get('points', 1)), (s.get('skill2'), s.get('points2', 1))]
+        return {'items': s.get('items', [442]), 'slots': s.get('slots', 0), 'skills': [x for x in skills if x[0]],
+                'skill': s.get('skill'), 'points': s.get('points', 1), 'skill2': s.get('skill2'),
+                'points2': s.get('points2', 1), 'ancient': s.get('ancient', True), 'order': s.get('order', 'soon'),
+                'delay': s.get('delay', cc.DELAY), 'latency': s.get('latency', 0)}
+
+    def target(self):
+        o = self.opts()
+        return {'slots': o['slots'], 'skills': o['skills'], 'ancient': o['ancient']}
 
     def set_opt(self, **kw):
         self.settings.update(kw)
@@ -155,18 +169,27 @@ class CharmsApp(ui_kit.SaveApp):
         sl.set(str(o['slots']))
         sl.bind('<<ComboboxSelected>>', lambda e: self.set_opt(slots=int(sl.get())))
         sl.pack(side='left', padx=(6, 16))
+        ttk.Label(tg, text='   ' + self.t('order'), style='Card.TLabel').pack(side='left')
+        orders = ['soon', 'best']
+        od = ttk.Combobox(tg, values=[self.t(x) for x in orders], width=10, state='readonly')
+        od.set(self.t(o['order']))
+        od.bind('<<ComboboxSelected>>', lambda e: self.set_opt(order=orders[od.current()]))
+        od.pack(side='left', padx=(6, 0))
         names = cc.skill_names(self.D, L)
-        ttk.Label(tg, text=self.t('skill'), style='Card.TLabel').pack(side='left')
-        sk = ttk.Combobox(tg, values=[self.t('any')] + [n for _, n in names], width=22, state='readonly')
-        sk.set(next((n for i, n in names if i == o['skill']), self.t('any')))
-        sk.bind('<<ComboboxSelected>>', lambda e: self.set_opt(
-            skill=None if sk.current() == 0 else names[sk.current() - 1][0]))
-        sk.pack(side='left', padx=(6, 6))
-        ttk.Label(tg, text=self.t('points'), style='Card.TLabel').pack(side='left')
-        pt = ttk.Combobox(tg, values=[str(i) for i in range(1, 11)], width=3, state='readonly')
-        pt.set(str(o['points']))
-        pt.bind('<<ComboboxSelected>>', lambda e: self.set_opt(points=int(pt.get())))
-        pt.pack(side='left', padx=(6, 0))
+        for sk_key, pt_key, label, empty in (('skill', 'points', 'skill', 'any'), ('skill2', 'points2', 'skill2', 'none')):
+            r = ttk.Frame(box, style='Card.TFrame', borderwidth=0)
+            r.pack(anchor='w', fill='x', pady=(6, 0))
+            ttk.Label(r, text=self.t(label), style='Card.TLabel', width=10).pack(side='left')
+            sk = ttk.Combobox(r, values=[self.t(empty)] + [x for _, x in names], width=24, state='readonly')
+            sk.set(next((x for i, x in names if i == o[sk_key]), self.t(empty)))
+            sk.bind('<<ComboboxSelected>>', lambda e, sk=sk, k=sk_key: self.set_opt(
+                **{k: None if sk.current() == 0 else names[sk.current() - 1][0]}))
+            sk.pack(side='left', padx=(6, 6))
+            ttk.Label(r, text=self.t('points'), style='Card.TLabel').pack(side='left')
+            pt = ttk.Combobox(r, values=[str(i) for i in range(1, 11)], width=3, state='readonly')
+            pt.set(str(o[pt_key]))
+            pt.bind('<<ComboboxSelected>>', lambda e, pt=pt, k=pt_key: self.set_opt(**{k: int(pt.get())}))
+            pt.pack(side='left', padx=(6, 0))
         tg2 = ttk.Frame(box, style='Card.TFrame', borderwidth=0)
         tg2.pack(anchor='w', fill='x', pady=(8, 0))
         self._anc = tk.BooleanVar(self, value=o['ancient'])
@@ -179,18 +202,19 @@ class CharmsApp(ui_kit.SaveApp):
         dl.pack(side='left', padx=(6, 0))
         tr = ttk.Frame(box, style='Card.TFrame', borderwidth=0)
         tr.pack(anchor='w', fill='x', pady=(10, 0))
-        ttk.Button(tr, text=self.t('timer'), command=self.start_timer).pack(side='left')
+        ttk.Button(tr, text=self.t('timer'), command=lambda: self.start_timer()).pack(side='left')
         ttk.Label(tr, text='   ' + self.t('latency', o['latency']), style='CardMuted.TLabel').pack(side='left')
         ttk.Button(tr, text=self.t('reset'), command=lambda: self.set_opt(latency=0)).pack(side='left', padx=8)
 
     # ---- press timer
-    def start_timer(self):
+    def start_timer(self, want=None):
         o = self.opts()
         if not self.mem or not o['items']:
             return
         if self.timer:
             self.timer.stop = True
-        self.timer = cc.PressTimer(dm_attach, self.D, o['items'], o, o['delay'], o['latency'])
+        self.timer = cc.PressTimer(dm_attach, self.D, o['items'], self.target(), o['delay'], o['latency'],
+                                   want=want)
         self._beeps = set()
         if self._tim is not None:
             self._tim.destroy()
@@ -280,32 +304,48 @@ class CharmsApp(ui_kit.SaveApp):
                 anchor='w', pady=(0, 8))
         if not o['items']:
             return
-        p = cc.plan(self.D, s['ch1'], o['items'], o, o['delay'], limit=7)
+        tg = self.target()
+        p = cc.plan(self.D, s['ch1'], o['items'], tg, o['delay'], limit=7, order=o['order'])
         desc = lambda res: '  ·  '.join(cc.describe(self.D, x, L) for x in res)
 
         now = self.card(parent)
         now.pack(fill='x')
         ttk.Label(now, text=self.t('now'), style='CardMuted.TLabel').pack(anchor='w')
-        good = cc.hit(p['now'], o)
+        good = cc.hit(p['now'], tg)
         tk.Label(now, text=desc(p['now']), font=self.F['big'], bg=C['surface'], fg=C['gold'] if good else C['ink'],
                  wraplength=720, justify='left', anchor='w').pack(anchor='w', fill='x', pady=(2, 0))
 
         lst = self.card(parent)
         lst.pack(fill='x', pady=(12, 0))
-        ttk.Label(lst, text=self.t('next'), style='H2.TLabel').pack(anchor='w', pady=(0, 4))
-        if not p['hits']:
-            ttk.Label(lst, text=self.t('no_hit'), style='CardMuted.TLabel').pack(anchor='w')
+        ttk.Label(lst, text=self.t('next'), style='H2.TLabel').pack(anchor='w')
+        if p['count']:
+            ttk.Label(lst, text=self.t('count', p['count'], 180.0 / p['count']) + '  ' + (
+                self.t('click') if self.mem else ''), style='CardMuted.TLabel').pack(anchor='w', pady=(0, 4))
+        else:
+            names = dict(cc.skill_names(self.D, L))
+            need = dict(tg['skills'])
+            why = [self.t('max_pts', names[i], bp) if bp is not None else self.t('never', names[i])
+                   for i, bp in p['best_points'].items() if bp is None or bp < need[i]]
+            if not why and need:
+                why = [self.t('combo')]
+            ttk.Label(lst, text=self.t('impossible', '; '.join(why)) if why else self.t('no_hit'),
+                      style='CardMuted.TLabel', wraplength=720, justify='left').pack(anchor='w')
         for k, res in p['hits']:
-            row = ttk.Frame(lst, style='Card.TFrame', borderwidth=0)
+            row = ttk.Frame(lst, style='Card.TFrame', borderwidth=0, cursor='hand2' if self.mem else '')
             row.pack(anchor='w', fill='x', pady=1)
             if k == 0:
                 lab = self.badge(row, self.t('now_hit'), 'gold')
             else:
-                lab = self.badge(row, self.t('in1') if k == 1 else self.t('in', k), 'accent' if k <= 30 else 'muted')
+                lab = self.badge(row, self.t('in1') if k == 1 else self.t('in', k), 'accent' if k <= 90 else 'muted')
             lab.configure(width=14)
             lab.pack(side='left', anchor='n')
-            ttk.Label(row, text='%s  %s' % ('' if k == 0 else self.t('in_s', k / 30.0), desc(res)),
-                      style='Card.TLabel', wraplength=600, justify='left').pack(side='left', padx=8)
+            when = '' if k == 0 else (self.t('in_s', k / 30.0) if k < 1800 else '(%d:%02d)' % divmod(round(k / 30), 60))
+            txt = ttk.Label(row, text='%s  %s' % (when, desc(res)), style='Card.TLabel', wraplength=600,
+                            justify='left')
+            txt.pack(side='left', padx=8)
+            if self.mem:
+                for w in (row, lab, txt):          # on press: the row may be redrawn before the release
+                    w.bind('<ButtonPress-1>', lambda e, r=res: self.start_timer(want=cc.key(r)))
 
         what = self.card(parent)
         what.pack(fill='x', pady=(12, 0))

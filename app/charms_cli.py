@@ -8,8 +8,8 @@ and North American (RMHE08) versions. Only Python 3 is needed.
 
   python charms_portable.py --items 442,442 --slots 2 --watch
         two Timeworn Charms, at least 2 slots, live list of the next good cycles
-  python charms_portable.py --items 442 --skill "Evade" --points 5
-        a Timeworn Charm with at least +5 in a skill whose name contains "Evade"
+  python charms_portable.py --items 442 --skill "Attack" --points 5 --skill2 "Guard" --order best
+        a Timeworn Charm with Attack +5 or more and any Guard bonus, the strongest ones first
   python charms_portable.py --items 110 --watch
         a Rustshard: the next cycles that give an ancient weapon
 Items: 440 Mystery Charm, 441 Shining Charm, 442 Timeworn Charm, 110 Rustshard, 111 Ancient Shard
@@ -132,19 +132,30 @@ def show(st, a, target, items):
     else:
         print(INK('Channel 1 = %d  ·  cycle %d' % (st['ch1'], st['frame']), DIM))
     print(INK('Items: %s   delay: %d cycles' % (', '.join(cc.item_name(D, i) for i in items), a.delay), DIM))
-    p = cc.plan(D, st['ch1'], items, target, a.delay, limit=a.count)
+    p = cc.plan(D, st['ch1'], items, target, a.delay, limit=a.count, order=a.order)
     desc = lambda res: '  ·  '.join(cc.describe(D, x) for x in res)
     print()
     print(INK('If you press A on this cycle:', DIM))
     print('  ' + INK(desc(p['now']), GOLD if cc.hit(p['now'], target) else BOLD))
     print()
-    print(INK('Next good results:', BOLD))
-    if not p['hits']:
-        print('  No good result in a full loop (3 minutes): widen the target.')
-    for k, res in p['hits']:
+    print(INK('Good results%s:' % (' (strongest first)' if a.order == 'best' else ''), BOLD))
+    if p['count']:
+        print(INK('  %d good cycles out of 5400 (one every %.1f s on average). --timer --pick N times result N.' % (
+            p['count'], 180.0 / p['count']), DIM))
+    else:
+        names = dict(cc.skill_names(D))
+        need = dict(target['skills'])
+        why = ['%s reaches %+d at most' % (names[i], bp) if bp is not None else '%s never comes out' % names[i]
+               for i, bp in p['best_points'].items() if bp is None or bp < need[i]]
+        if not why and need:
+            why = ['they never come out together on one charm']
+        print('  ' + ('These items never give it: %s.' % '; '.join(why) if why else
+                      'No good result in a full loop (3 minutes): widen the target.'))
+    for n, (k, res) in enumerate(p['hits'], 1):
         when = INK('%-15s' % 'NOW', GOLD) if k == 0 else \
             INK('%-15s' % ('in %d cycle%s' % (k, '' if k == 1 else 's')), ORANGE if k <= 30 else DIM)
-        print('  %s %s  %s' % (when, '%6s' % ('' if k == 0 else '%.1fs' % (k / 30.0)), desc(res)))
+        secs = '' if k == 0 else ('%.1fs' % (k / 30.0) if k < 1800 else '%d:%02d' % divmod(round(k / 30), 60))
+        print('  %2d. %s %6s  %s' % (n, when, secs, desc(res)))
 
 
 def watch(a, src, target, items):
@@ -177,7 +188,14 @@ def run_timer(a, target, items):
             sys.exit('--timer needs the game running in Dolphin.')
     except PermissionError:
         sys.exit('macOS does not allow reading Dolphin\'s memory: run this with sudo.')
-    tm = cc.PressTimer(attach, D, items, target, a.delay, a.latency, a.lead)
+    want = None
+    if a.pick:
+        st = cc.from_live(attach())
+        hits = cc.plan(D, st['ch1'], items, target, a.delay, limit=a.count, order=a.order)['hits']
+        if not 1 <= a.pick <= len(hits):
+            sys.exit('--pick must be between 1 and %d (the numbers in the list)' % len(hits))
+        want = cc.key(hits[a.pick - 1][1])
+    tm = cc.PressTimer(attach, D, items, target, a.delay, a.latency, a.lead, want=want)
     print('Measuring Dolphin\'s clock...', flush=True)
     beeps = set()
     try:
@@ -227,6 +245,10 @@ def main(argv=None):
     ap.add_argument('--slots', type=int, default=0, choices=(0, 1, 2, 3), help='minimum charm slots')
     ap.add_argument('--skill', help='wanted skill (English name or part of it)')
     ap.add_argument('--points', type=int, default=1, help='minimum points in --skill (default 1)')
+    ap.add_argument('--skill2', help='a second wanted skill, on the same charm')
+    ap.add_argument('--points2', type=int, default=1, help='minimum points in --skill2 (default 1)')
+    ap.add_argument('--order', choices=('soon', 'best'), default='soon', help='list the soonest or the strongest first')
+    ap.add_argument('--pick', type=int, help='--timer: time result N of the list instead of the first one')
     ap.add_argument('--any-weapon', action='store_true', help='for shards, accept any weapon (default: ancient only)')
     ap.add_argument('--delay', type=int, default=cc.DELAY, help='cycles between pressing A and the draw (default 4)')
     ap.add_argument('--count', type=int, default=8, help='how many good results to list (default 8)')
@@ -242,7 +264,8 @@ def main(argv=None):
     items = parse_items(a.items)
     if not items:
         sys.exit('no items given')
-    target = {'slots': a.slots, 'skill': parse_skill(a.skill), 'points': a.points, 'ancient': not a.any_weapon}
+    skills = [(parse_skill(a.skill), a.points), (parse_skill(a.skill2), a.points2)]
+    target = {'slots': a.slots, 'skills': [x for x in skills if x[0]], 'ancient': not a.any_weapon}
     if a.seed is not None:
         return show({'ch1': a.seed, 'frame': 0, 'source': 'Channel 1 = %d (entered by hand)' % a.seed}, a, target, items)
     src = Source(a)
