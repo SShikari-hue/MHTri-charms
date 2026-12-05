@@ -15,9 +15,12 @@ and North American (RMHE08) versions. Only Python 3 is needed.
 Items: 440 Mystery Charm, 441 Shining Charm, 442 Timeworn Charm, 110 Rustshard, 111 Ancient Shard
 (names work too: mystery, shining, timeworn, rustshard, ancient).
 
-How to use it without cheats or game changes: on the quest result screen (equipment page) make a Dolphin save
-state and pause. Frame-advance until the result you want shows "NOW", then hold A and advance one more frame.
-If you get something else, load the state: the difference tells you how to set --delay.
+How to use it without cheats or game changes:
+  --timer   on the quest result screen (equipment page), counts down to the exact moment to press A for the
+            next good result, with beeps at -2, -1 and 0 s; afterwards it reads when the draw happened and
+            tells you how early or late you were, and the --latency value to use next time.
+  or        make a Dolphin save state and pause; frame-advance until the result you want shows "NOW", then
+            hold A and advance one more frame.
 """
 import argparse, json, os, sys, time
 
@@ -161,6 +164,58 @@ def watch(a, src, target, items):
         time.sleep(0.25 if src.mem else 1)
 
 
+def run_timer(a, target, items):
+    D = data()
+
+    def attach():
+        m = dm.attach()
+        if m is None:
+            raise RuntimeError
+        return m
+    try:
+        if dm.attach() is None:
+            sys.exit('--timer needs the game running in Dolphin.')
+    except PermissionError:
+        sys.exit('macOS does not allow reading Dolphin\'s memory: run this with sudo.')
+    tm = cc.PressTimer(attach, D, items, target, a.delay, a.latency, a.lead)
+    print('Measuring Dolphin\'s clock...', flush=True)
+    beeps = set()
+    try:
+        while tm.state == 'sync':
+            time.sleep(0.01)
+        if tm.state == 'count':
+            print('Target: ' + INK('  ·  '.join(cc.describe(D, x) for x in tm.results), GOLD))
+        while tm.state == 'count':
+            r = tm.remaining()
+            if r is not None:
+                bell = ''
+                for b in (2, 1, 0):
+                    if r <= b and b not in beeps:
+                        beeps.add(b)
+                        bell = '\a'
+                width = 40
+                pos = max(0, min(width, int(round(width - r * width / 2.0))))
+                bar = '[' + '=' * pos + '>' + ' ' * (width - pos) + '|]'
+                txt = ('Press A in %6.3f s ' % r) if r > 0 else INK('NOW!            ', GOLD)
+                print('\r' + txt + bar + bell, end='', flush=True)
+            time.sleep(0.01)
+        print()
+        while tm.state == 'check':
+            time.sleep(0.01)
+    except KeyboardInterrupt:
+        tm.stop = True
+        return
+    if tm.state == 'done' and tm.error_cycles == 0:
+        print(INK('Got it! The draw happened on the right cycle.', GREEN))
+    elif tm.state == 'done':
+        n = abs(tm.error_cycles)
+        lat = int(round(a.latency + tm.error_ms * 0.7))
+        print(INK('You pressed %d cycle%s %s (%+d ms). Next time use --latency %d.' % (
+            n, '' if n == 1 else 's', 'late' if tm.error_cycles > 0 else 'early', tm.error_ms, lat), RED))
+    else:
+        print('No draw seen: were you on the result screen, and did you press A?')
+
+
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -176,6 +231,9 @@ def main(argv=None):
     ap.add_argument('--delay', type=int, default=cc.DELAY, help='cycles between pressing A and the draw (default 4)')
     ap.add_argument('--count', type=int, default=8, help='how many good results to list (default 8)')
     ap.add_argument('--watch', action='store_true', help='stay open and update live')
+    ap.add_argument('--timer', action='store_true', help='count down to the moment to press A (live only)')
+    ap.add_argument('--latency', type=int, default=0, help='your reaction/input latency in ms for --timer')
+    ap.add_argument('--lead', type=float, default=3.0, help='--timer: seconds of countdown at least (default 3)')
     ap.add_argument('--seed', type=int, help='channel 1 value read by hand (Dolphin: u16 at 0x8065AA7A)')
     ap.add_argument('--save', help='save file to read channel 1 from when the game is not running')
     ap.add_argument('--dolphin', help='folder to search for saves')
@@ -188,6 +246,8 @@ def main(argv=None):
     if a.seed is not None:
         return show({'ch1': a.seed, 'frame': 0, 'source': 'Channel 1 = %d (entered by hand)' % a.seed}, a, target, items)
     src = Source(a)
+    if a.timer:
+        return run_timer(a, target, items)
     if a.watch:
         try:
             watch(a, src, target, items)

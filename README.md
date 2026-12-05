@@ -20,6 +20,15 @@ game's random number generator **live** from Dolphin's memory.
 
 ## How to get the result you want (no cheats)
 
+**With the timer (game keeps running).** On the quest result screen, on the equipment page, press
+**Start timer**. The app picks the next good result at least 3 seconds away and counts down to the exact moment
+to press A, with a bar sliding towards a line and beeps at -2, -1 and 0 s. Press A when the bar touches the
+line. Right after, it reads from Dolphin's memory on which cycle the draw happened and tells you if you were
+early or late, and by how many milliseconds; your latency is corrected automatically for the next try.
+The window is one cycle (33 ms): with practice and a save state to retry, it's within reach.
+
+**With frame advance (exact).**
+
 1. On the quest result screen, on the equipment page, make a Dolphin save state (Shift+F1) and pause.
 2. Advance one frame at a time (Dolphin's "Frame Advance" hotkey) until the result you want says **NOW**.
 3. Hold A and advance one more frame.
@@ -59,7 +68,9 @@ On Linux: `chmod +x MHTri-charms-linux-*.AppImage`, then double-click it (works 
     python charms_portable.py --items 442 --skill attack --points 5  a skill with at least +5
     python charms_portable.py --items 110 --watch                    Rustshard: next ancient weapons
 
-`--help` lists the other options (`--delay`, `--count`, `--any-weapon`, `--seed`, `--save`...).
+    python charms_portable.py --items 442 --slots 3 --timer          countdown to the moment to press A
+
+`--help` lists the other options (`--latency`, `--delay`, `--count`, `--any-weapon`, `--seed`, `--save`...).
 
 ## From source
 

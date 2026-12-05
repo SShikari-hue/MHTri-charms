@@ -160,3 +160,114 @@ def from_live(mem):
 def from_block(block):
     """from a save: channel 1 as saved (the game restores it on load; it then advances every cycle)"""
     return {'ch1': struct.unpack('>4H', block[0x3920:0x3928])[1], 'frame': None, 'name': None, 'saved': True}
+
+
+# ---------------------------------------------------------------- press timer (no frame advance)
+#
+# Dolphin runs the game loop very regularly (measured: 33.37 ms per cycle, 1.85 ms std dev; predicting a
+# cycle 30 s ahead: 2.7 ms std dev). So instead of frame advance, a timer can tell you the exact moment to
+# press A: the middle of the target cycle, minus your reaction/input latency. After the press, the draw is
+# visible in RAM (channel 1 jumps by more than one step in a cycle), which tells how early or late you were.
+
+import threading, time as _time
+
+
+class CycleClock:
+    """Maps game-loop cycles to wall-clock time, from the moments the cycle counter changes."""
+
+    def __init__(self, keep=300):
+        self.keep, self.edges = keep, []
+
+    def add(self, t, frame):
+        if self.edges and frame == self.edges[-1][1]:
+            return                           # same cycle: nothing new
+        if self.edges and (frame != self.edges[-1][1] + 1 or t - self.edges[-1][0] > 0.2):
+            self.edges = []                  # pause, video or reload: start again
+        self.edges.append((t, frame))
+        del self.edges[:-self.keep]
+
+    def ready(self):
+        return len(self.edges) >= 30
+
+    def predict(self, frame):
+        """wall-clock time (time.perf_counter) when cycle `frame` starts"""
+        e = self.edges
+        n = len(e)
+        mx = sum(f for _, f in e) / n
+        my = sum(t for t, _ in e) / n
+        sxx = sum((f - mx) ** 2 for _, f in e) or 1
+        b = sum((f - mx) * (t - my) for t, f in e) / sxx
+        return my + b * (frame - mx)
+
+    def period(self):
+        e = self.edges
+        return (e[-1][0] - e[0][0]) / max(1, e[-1][1] - e[0][1])
+
+
+class PressTimer:
+    """Counts down to the moment to press A for a chosen result and checks afterwards when the draw happened.
+
+    Runs its own sampling thread on its own Mem (dolphin_mem.attach), so it never shares a file handle with
+    the caller. Read the public fields; they are updated by the thread.
+      state: 'sync' (measuring the clock) -> 'count' (counting down) -> 'check' (waiting for the draw)
+             -> 'done' (result in `pressed_cycle` / `error_cycles` / `error_ms`) or 'lost' (no draw seen)
+    """
+
+    def __init__(self, attach, D, items, target, delay=DELAY, latency_ms=0.0, lead=3.0):
+        self.attach, self.D, self.items, self.target = attach, D, items, target
+        self.delay, self.latency, self.lead = delay, latency_ms / 1000.0, lead
+        self.state, self.press_at, self.target_cycle, self.results = 'sync', None, None, None
+        self.pressed_cycle = self.error_cycles = self.error_ms = None
+        self.stop = False
+        self.clock = CycleClock()
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def remaining(self):
+        return None if self.press_at is None else self.press_at - _time.perf_counter()
+
+    def _run(self):
+        try:
+            mem = self.attach()
+            region = mem.region
+            ring, frame_at = RING[region] + 2, FRAME[region]
+            # 1. measure the clock
+            while not self.stop and not self.clock.ready():
+                self.clock.add(_time.perf_counter(), mem.u32(frame_at))
+                _time.sleep(0.001)
+            # 2. pick the first good result at least `lead` seconds away
+            f, ch1 = mem.u32(frame_at), mem.u16(ring)
+            period = self.clock.period()
+            p = plan(self.D, ch1, self.items, self.target, self.delay, limit=200)
+            pick = next(((k, r) for k, r in p['hits'] if k * period >= self.lead), None)
+            if pick is None:
+                self.state = 'lost'
+                return
+            k, self.results = pick
+            self.target_cycle = f + k
+            self.ref = (f, ch1)
+            self.state = 'count'
+            while not self.stop:
+                now = _time.perf_counter()
+                self.clock.add(now, mem.u32(frame_at))
+                start = self.clock.predict(self.target_cycle)
+                self.press_at = start + period / 2 - self.latency
+                if now > self.press_at + 0.05:
+                    break
+                _time.sleep(0.001)
+            # 3. find the cycle where channel 1 stopped following one step per cycle: that is the draw
+            self.state = 'check'
+            deadline = _time.perf_counter() + 3.0
+            f0, c0 = self.ref
+            while not self.stop and _time.perf_counter() < deadline:
+                fr, c = mem.u32(frame_at), mem.u16(ring)
+                if c != advance(c0, (fr - f0) % 0x100000000):
+                    drew = fr                                  # first cycle seen with extra draws
+                    self.pressed_cycle = drew - self.delay
+                    self.error_cycles = self.pressed_cycle - self.target_cycle
+                    self.error_ms = self.error_cycles * period * 1000
+                    self.state = 'done'
+                    return
+                _time.sleep(0.001)
+            self.state = 'lost'
+        except Exception:
+            self.state = 'lost'

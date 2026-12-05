@@ -7,7 +7,16 @@ import json, os, tkinter as tk
 from tkinter import ttk
 
 import charms_core as cc
+import dolphin_mem
 import ui_kit
+
+
+def dm_attach():
+    """a separate Mem for the timer thread (the window keeps its own)"""
+    m = dolphin_mem.attach()
+    if m is None:
+        raise RuntimeError('Dolphin is not running the game')
+    return m
 
 TEXT = {
     'it': {
@@ -19,7 +28,17 @@ TEXT = {
         'in': 'fra %d cicli', 'in1': 'fra 1 ciclo', 'in_s': '(%.1f s)', 'now_hit': 'ADESSO', 'no_hit': 'Nessun risultato buono in un giro intero (3 minuti): allarga l\'obiettivo.',
         'need_live': 'Questo strumento serve dal vivo: il canale 1 cambia 30 volte al secondo. Avvia Monster Hunter Tri '
                      'in Dolphin; qui sotto vedi i risultati a partire dal valore salvato, cioè subito dopo il caricamento.',
+        'timer': 'Avvia il timer', 'latency': 'la tua latenza: %d ms', 'reset': 'azzera',
+        't_sync': 'Misuro l\'orologio di Dolphin…', 't_count': 'Premi A fra', 't_now': 'ORA!',
+        't_target': 'Obiettivo: %s', 't_check': 'Controllo quando è avvenuta l\'estrazione…',
+        't_ok': 'Preso! Estrazione nel ciclo giusto.',
+        't_err': 'Hai premuto %d %s %s (%+d ms). Latenza corretta a %d ms: riprova.',
+        't_early': 'in anticipo', 't_late': 'in ritardo', 't_cyc1': 'ciclo', 't_cycn': 'cicli',
+        't_lost': 'Nessuna estrazione vista: eri sulla schermata dei risultati e hai premuto A?',
+        't_close': 'Chiudi',
         'what': 'Cosa fare',
+        'h0': 'Senza fermare il gioco: premi "Avvia il timer" e premi A quando la barra tocca la linea (anche i bip '
+              'aiutano). Dopo ogni prova l\'app misura il tuo anticipo o ritardo e si corregge.',
         'h1': 'Arriva alla schermata dei risultati della quest, sulla pagina dell\'equipaggiamento, e fai uno stato salvato '
               '(Maiusc+F1). Metti in pausa Dolphin.',
         'h2': 'Scegli un risultato qui sotto e avanza di un fotogramma alla volta (tasto "Frame Advance") finché "fra N cicli" '
@@ -36,7 +55,17 @@ TEXT = {
         'in': 'in %d cycles', 'in1': 'in 1 cycle', 'in_s': '(%.1f s)', 'now_hit': 'NOW', 'no_hit': 'No good result in a full loop (3 minutes): widen the target.',
         'need_live': 'This tool works live: channel 1 changes 30 times a second. Start Monster Hunter Tri in Dolphin; '
                      'below are the results from the saved value, i.e. right after loading.',
+        'timer': 'Start timer', 'latency': 'your latency: %d ms', 'reset': 'reset',
+        't_sync': 'Measuring Dolphin\'s clock…', 't_count': 'Press A in', 't_now': 'NOW!',
+        't_target': 'Target: %s', 't_check': 'Checking when the draw happened…',
+        't_ok': 'Got it! The draw happened on the right cycle.',
+        't_err': 'You pressed %d %s %s (%+d ms). Latency corrected to %d ms: try again.',
+        't_early': 'early', 't_late': 'late', 't_cyc1': 'cycle', 't_cycn': 'cycles',
+        't_lost': 'No draw seen: were you on the result screen, and did you press A?',
+        't_close': 'Close',
         'what': 'What to do',
+        'h0': 'Without stopping the game: press "Start timer" and press A when the bar touches the line (the beeps '
+              'help too). After each try the app measures how early or late you were and corrects itself.',
         'h1': 'Reach the quest result screen, on the equipment page, and make a save state (Shift+F1). Pause Dolphin.',
         'h2': 'Pick a result below and advance one frame at a time ("Frame Advance" hotkey) until "in N cycles" reaches 0 '
               'and the row says NOW. Then hold A and advance one more frame.',
@@ -64,6 +93,8 @@ class CharmsApp(ui_kit.SaveApp):
     def __init__(self):
         self.D = load_data()
         self._ctl = None
+        self._tim = None
+        self.timer = None
         super().__init__()
         ttk.Style(self).configure('Card.TCheckbutton', background=self.C['surface'])
         ttk.Style(self).map('Card.TCheckbutton', background=[('active', self.C['surface'])])
@@ -71,14 +102,15 @@ class CharmsApp(ui_kit.SaveApp):
     # the controls stay while the results below them are redrawn
     def clear_body(self):
         for w in self.body.winfo_children():
-            if w is not self._ctl:
+            if w is not self._ctl and w is not self._tim:
                 w.destroy()
         self.controls()
 
     def opts(self):
         s = self.settings
         return {'items': s.get('items', [442]), 'slots': s.get('slots', 0), 'skill': s.get('skill'),
-                'points': s.get('points', 1), 'ancient': s.get('ancient', True), 'delay': s.get('delay', cc.DELAY)}
+                'points': s.get('points', 1), 'ancient': s.get('ancient', True), 'delay': s.get('delay', cc.DELAY),
+                'latency': s.get('latency', 0)}
 
     def set_opt(self, **kw):
         self.settings.update(kw)
@@ -145,6 +177,90 @@ class CharmsApp(ui_kit.SaveApp):
         dl.set(str(o['delay']))
         dl.bind('<<ComboboxSelected>>', lambda e: self.set_opt(delay=int(dl.get())))
         dl.pack(side='left', padx=(6, 0))
+        tr = ttk.Frame(box, style='Card.TFrame', borderwidth=0)
+        tr.pack(anchor='w', fill='x', pady=(10, 0))
+        ttk.Button(tr, text=self.t('timer'), command=self.start_timer).pack(side='left')
+        ttk.Label(tr, text='   ' + self.t('latency', o['latency']), style='CardMuted.TLabel').pack(side='left')
+        ttk.Button(tr, text=self.t('reset'), command=lambda: self.set_opt(latency=0)).pack(side='left', padx=8)
+
+    # ---- press timer
+    def start_timer(self):
+        o = self.opts()
+        if not self.mem or not o['items']:
+            return
+        if self.timer:
+            self.timer.stop = True
+        self.timer = cc.PressTimer(dm_attach, self.D, o['items'], o, o['delay'], o['latency'])
+        self._beeps = set()
+        if self._tim is not None:
+            self._tim.destroy()
+        C = self.C
+        self._tim = self.card(self.body)
+        self._tim.pack(fill='x', pady=(0, 12), side='top', after=self._ctl)
+        self._tl = tk.Label(self._tim, text='', font=self.F['h1'], bg=C['surface'], fg=C['ink'], anchor='w')
+        self._tl.pack(anchor='w', fill='x')
+        self._tc = tk.Canvas(self._tim, height=34, bg=C['sunk'], highlightthickness=0)
+        self._tc.pack(fill='x', pady=(6, 6))
+        self._ts = tk.Label(self._tim, text='', bg=C['surface'], fg=C['muted'], anchor='w', justify='left',
+                            wraplength=760)
+        self._ts.pack(anchor='w', fill='x')
+        self.after(10, self.tick_timer)
+
+    def tick_timer(self):
+        tm, C = self.timer, self.C
+        if tm is None or self._tim is None or not self._tim.winfo_exists():
+            return
+        desc = lambda res: '  ·  '.join(cc.describe(self.D, x, self.lang) for x in res)
+        cv = self._tc
+        w = max(200, cv.winfo_width())
+        line = int(w * 0.8)
+        cv.delete('all')
+        cv.create_line(line, 0, line, 34, fill=C['gold'], width=4)
+        if tm.state == 'sync':
+            self._tl.configure(text=self.t('t_sync'), fg=C['muted'])
+        elif tm.state == 'count':
+            r = tm.remaining()
+            if r is not None:
+                for b in (2, 1, 0):
+                    if r <= b and b not in self._beeps:
+                        self._beeps.add(b)
+                        self.bell()
+                x = line - r * (line / 2.0)
+                cv.create_rectangle(max(0, x - 6), 4, max(0, x + 6), 30, fill=C['sea'], outline='')
+                self._tl.configure(text=('%s %.3f s' % (self.t('t_count'), r)) if r > 0 else self.t('t_now'),
+                                   fg=C['gold'] if r <= 0.5 else C['ink'])
+                self._ts.configure(text=self.t('t_target', desc(tm.results)))
+        elif tm.state == 'check':
+            self._tl.configure(text=self.t('t_check'), fg=C['muted'])
+        else:
+            self.finish_timer()
+            return
+        self.after(10, self.tick_timer)
+
+    def finish_timer(self):
+        tm, C = self.timer, self.C
+        self.timer = None
+        if tm.state == 'done' and tm.error_cycles == 0:
+            msg, fg = self.t('t_ok'), C['ok']
+        elif tm.state == 'done':
+            lat = int(round(self.opts()['latency'] + tm.error_ms * 0.7))
+            n = abs(tm.error_cycles)
+            msg = self.t('t_err', n, self.t('t_cyc1') if n == 1 else self.t('t_cycn'),
+                         self.t('t_late') if tm.error_cycles > 0 else self.t('t_early'), tm.error_ms, lat)
+            fg = C['bad']
+            self.settings['latency'] = lat
+            ui_kit.save_settings(self.KEY, self.settings)
+        else:
+            msg, fg = self.t('t_lost'), C['bad']
+        self._tl.configure(text=msg, fg=fg, font=self.F['h2'], wraplength=760, justify='left')
+        self._tc.pack_forget()
+        ttk.Button(self._tim, text=self.t('t_close'), command=self.close_timer).pack(anchor='w', pady=(8, 0))
+
+    def close_timer(self):
+        if self._tim is not None:
+            self._tim.destroy()
+        self._tim = None
+        self.set_opt()
 
     def from_save(self, block, ctx):
         return cc.from_block(block)
@@ -194,7 +310,7 @@ class CharmsApp(ui_kit.SaveApp):
         what = self.card(parent)
         what.pack(fill='x', pady=(12, 0))
         ttk.Label(what, text=self.t('what'), style='H2.TLabel').pack(anchor='w', pady=(0, 4))
-        for k in ('h1', 'h2', 'h3'):
+        for k in ('h0', 'h1', 'h2', 'h3'):
             ttk.Label(what, text='•  ' + self.t(k), style='Card.TLabel', wraplength=720, justify='left').pack(
                 anchor='w', pady=1)
 

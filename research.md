@@ -56,9 +56,16 @@ What works with Dolphin's own features only (no cheat codes, no memory writes, n
 4. If the result differs, load the state: the cycle where what you got appears tells you how much to correct
    the delay (default 4), once and for all.
 
-Without save states and frame advance (real console, or Dolphin at normal speed) a specific charm needs a
-press accurate to one cycle (33 ms) at an unknown moment, which is not realistic. Shards are slightly easier
-(windows up to 3 cycles), but still need frame-level timing.
+Without frame advance, a timer makes it feasible in Dolphin at normal speed. Dolphin's game loop is very
+regular: over 45 s of continuous running, 33.37 ms per cycle with a 1.85 ms standard deviation, and predicting
+the start of a cycle up to 30 s ahead from the last 10 s gave a 2.7 ms standard deviation (one isolated 42 ms
+hiccup). So the moment to press A (the middle of the target cycle) is known to a few milliseconds, well inside
+the 33 ms window; what is left is the player's own timing and the input latency. The app counts down to that
+moment and, after the press, finds the draw in RAM (channel 1 jumps by more than one step in a cycle) to tell
+how early or late the press was, and corrects the latency. In a simulated game, presses within ±12 ms of the
+timer hit the target cycle and presses 45 ms off were detected as one cycle early or late.
+
+On a real console the generator can't be seen at all, so none of this applies there.
 
 ## Not verified yet
 
