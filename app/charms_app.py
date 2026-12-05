@@ -102,6 +102,7 @@ class CharmsApp(ui_kit.SaveApp):
         self.D = load_data()
         self._ctl = None
         self._tim = None
+        self._res = None
         self.timer = None
         super().__init__()
         ttk.Style(self).configure('Card.TCheckbutton', background=self.C['surface'])
@@ -112,6 +113,7 @@ class CharmsApp(ui_kit.SaveApp):
         for w in self.body.winfo_children():
             if w is not self._ctl and w is not self._tim:
                 w.destroy()
+        self._res = None
         self.controls()
 
     def opts(self):
@@ -144,7 +146,8 @@ class CharmsApp(ui_kit.SaveApp):
             return
         L, o = self.lang, self.opts()
         box = self._ctl = self.card(self.body)
-        box.pack(fill='x', pady=(0, 12), side='top')
+        first = next((w for w in (self._tim, self._res) if w is not None and w.winfo_exists()), None)
+        box.pack(fill='x', pady=(0, 12), side='top', **({'before': first} if first else {}))
         ttk.Label(box, text=self.t('items'), style='H2.TLabel').pack(anchor='w')
         row = ttk.Frame(box, style='Card.TFrame', borderwidth=0)
         row.pack(anchor='w', fill='x', pady=(6, 4))
@@ -292,35 +295,86 @@ class CharmsApp(ui_kit.SaveApp):
     def from_live(self, mem):
         return cc.from_live(mem)
 
-    def render(self, parent, s, ctx):
-        C, L, o = self.C, self.lang, self.opts()
+    # ---- results: built once, then only their texts change (channel 1 changes 30 times a second)
+    def _draw(self, model, ctx):
+        sig = (ctx['mode'], self.lang, repr(model))
+        if sig == self._sig:
+            return
+        self._sig = sig
+        if self._res is None or not self._res.winfo_exists() or self._res_lang != self.lang:
+            if self._res is not None and self._res_lang != self.lang and self._ctl is not None:
+                self._ctl.destroy()              # language changed: the controls are rebuilt too
+                self._ctl = None
+            self.clear_body()
+            self.build_results()
         self.controls()
+        self.update_results(model)
+
+    def render(self, parent, s, ctx):           # not used: _draw builds and updates in place
+        self.build_results()
+        self.update_results(s)
+
+    def build_results(self):
+        C = self.C
+        self.controls()
+        self._res_lang = self.lang
+        f = self._res = ttk.Frame(self.body)
+        f.pack(fill='x', side='top')
+        self._r_need = ttk.Label(f, text=self.t('need_live'), style='Muted.TLabel', wraplength=720, justify='left')
+        self._r_ch = ttk.Label(f, text='', style='Muted.TLabel')
+        self._r_ch.pack(anchor='w', pady=(0, 8))
+        now = self.card(f)
+        now.pack(fill='x')
+        ttk.Label(now, text=self.t('now'), style='CardMuted.TLabel').pack(anchor='w')
+        self._r_now = tk.Label(now, text='', font=self.F['big'], bg=C['surface'], fg=C['ink'], wraplength=720,
+                               justify='left', anchor='w')
+        self._r_now.pack(anchor='w', fill='x', pady=(2, 0))
+        lst = self.card(f)
+        lst.pack(fill='x', pady=(12, 0))
+        ttk.Label(lst, text=self.t('next'), style='H2.TLabel').grid(row=0, column=0, columnspan=2, sticky='w')
+        self._r_info = ttk.Label(lst, text='', style='CardMuted.TLabel', wraplength=720, justify='left')
+        self._r_info.grid(row=1, column=0, columnspan=2, sticky='w', pady=(0, 4))
+        self._r_rows, self._r_res = [], [None] * 7
+        for i in range(7):
+            b = tk.Label(lst, text='', font=self.F['badge'], padx=8, pady=2, width=14)
+            t = ttk.Label(lst, text='', style='Card.TLabel', wraplength=600, justify='left')
+            b.grid(row=2 + i, column=0, sticky='nw', pady=1)
+            t.grid(row=2 + i, column=1, sticky='w', padx=8, pady=1)
+            for w in (b, t):                     # on press: start the timer for this row
+                w.bind('<ButtonPress-1>', lambda e, i=i: self.click_row(i))
+            self._r_rows.append((b, t))
+        what = self.card(f)
+        what.pack(fill='x', pady=(12, 0))
+        ttk.Label(what, text=self.t('what'), style='H2.TLabel').pack(anchor='w', pady=(0, 4))
+        for k in ('h0', 'h1', 'h2', 'h3'):
+            ttk.Label(what, text='•  ' + self.t(k), style='Card.TLabel', wraplength=720, justify='left').pack(
+                anchor='w', pady=1)
+
+    def click_row(self, i):
+        if self.mem and self._r_res[i]:
+            self.start_timer(want=cc.key(self._r_res[i]))
+
+    def update_results(self, s):
+        C, L, o = self.C, self.lang, self.opts()
         if s.get('saved'):
-            ttk.Label(parent, text=self.t('need_live'), style='Muted.TLabel', wraplength=720, justify='left').pack(
-                anchor='w', pady=(0, 6))
-            ttk.Label(parent, text=self.t('saved_ch', s['ch1']), style='Muted.TLabel').pack(anchor='w', pady=(0, 8))
+            self._r_need.pack(anchor='w', pady=(0, 6), before=self._r_ch)
+            self._r_ch.configure(text=self.t('saved_ch', s['ch1']))
         else:
-            ttk.Label(parent, text=self.t('live_ch', s['ch1'], s['frame']), style='Muted.TLabel').pack(
-                anchor='w', pady=(0, 8))
+            self._r_need.pack_forget()
+            self._r_ch.configure(text=self.t('live_ch', s['ch1'], s['frame']))
         if not o['items']:
+            self._r_now.configure(text='—', fg=C['muted'])
+            self._r_info.configure(text='')
+            for i, (b, t) in enumerate(self._r_rows):
+                b.grid_remove()
+                t.grid_remove()
             return
         tg = self.target()
         p = cc.plan(self.D, s['ch1'], o['items'], tg, o['delay'], limit=7, order=o['order'])
         desc = lambda res: '  ·  '.join(cc.describe(self.D, x, L) for x in res)
-
-        now = self.card(parent)
-        now.pack(fill='x')
-        ttk.Label(now, text=self.t('now'), style='CardMuted.TLabel').pack(anchor='w')
-        good = cc.hit(p['now'], tg)
-        tk.Label(now, text=desc(p['now']), font=self.F['big'], bg=C['surface'], fg=C['gold'] if good else C['ink'],
-                 wraplength=720, justify='left', anchor='w').pack(anchor='w', fill='x', pady=(2, 0))
-
-        lst = self.card(parent)
-        lst.pack(fill='x', pady=(12, 0))
-        ttk.Label(lst, text=self.t('next'), style='H2.TLabel').pack(anchor='w')
+        self._r_now.configure(text=desc(p['now']), fg=C['gold'] if cc.hit(p['now'], tg) else C['ink'])
         if p['count']:
-            ttk.Label(lst, text=self.t('count', p['count'], 180.0 / p['count']) + '  ' + (
-                self.t('click') if self.mem else ''), style='CardMuted.TLabel').pack(anchor='w', pady=(0, 4))
+            info = self.t('count', p['count'], 180.0 / p['count']) + ('  ' + self.t('click') if self.mem else '')
         else:
             names = dict(cc.skill_names(self.D, L))
             need = dict(tg['skills'])
@@ -328,31 +382,26 @@ class CharmsApp(ui_kit.SaveApp):
                    for i, bp in p['best_points'].items() if bp is None or bp < need[i]]
             if not why and need:
                 why = [self.t('combo')]
-            ttk.Label(lst, text=self.t('impossible', '; '.join(why)) if why else self.t('no_hit'),
-                      style='CardMuted.TLabel', wraplength=720, justify='left').pack(anchor='w')
-        for k, res in p['hits']:
-            row = ttk.Frame(lst, style='Card.TFrame', borderwidth=0, cursor='hand2' if self.mem else '')
-            row.pack(anchor='w', fill='x', pady=1)
-            if k == 0:
-                lab = self.badge(row, self.t('now_hit'), 'gold')
-            else:
-                lab = self.badge(row, self.t('in1') if k == 1 else self.t('in', k), 'accent' if k <= 90 else 'muted')
-            lab.configure(width=14)
-            lab.pack(side='left', anchor='n')
+            info = self.t('impossible', '; '.join(why)) if why else self.t('no_hit')
+        self._r_info.configure(text=info)
+        kinds = {'gold': (C['gold'], C['gold_soft']), 'accent': (C['accent'], C['accent_soft']),
+                 'muted': (C['muted'], C['sunk'])}
+        for i, (b, t) in enumerate(self._r_rows):
+            if i >= len(p['hits']):
+                self._r_res[i] = None
+                b.grid_remove()
+                t.grid_remove()
+                continue
+            k, res = p['hits'][i]
+            self._r_res[i] = res
+            kind = 'gold' if k == 0 else 'accent' if k <= 90 else 'muted'
+            fg, bg = kinds[kind]
+            b.configure(text=self.t('now_hit') if k == 0 else self.t('in1') if k == 1 else self.t('in', k),
+                        fg=fg, bg=bg, cursor='hand2' if self.mem else '')
             when = '' if k == 0 else (self.t('in_s', k / 30.0) if k < 1800 else '(%d:%02d)' % divmod(round(k / 30), 60))
-            txt = ttk.Label(row, text='%s  %s' % (when, desc(res)), style='Card.TLabel', wraplength=600,
-                            justify='left')
-            txt.pack(side='left', padx=8)
-            if self.mem:
-                for w in (row, lab, txt):          # on press: the row may be redrawn before the release
-                    w.bind('<ButtonPress-1>', lambda e, r=res: self.start_timer(want=cc.key(r)))
-
-        what = self.card(parent)
-        what.pack(fill='x', pady=(12, 0))
-        ttk.Label(what, text=self.t('what'), style='H2.TLabel').pack(anchor='w', pady=(0, 4))
-        for k in ('h0', 'h1', 'h2', 'h3'):
-            ttk.Label(what, text='•  ' + self.t(k), style='Card.TLabel', wraplength=720, justify='left').pack(
-                anchor='w', pady=1)
+            t.configure(text='%s  %s' % (when, desc(res)), cursor='hand2' if self.mem else '')
+            b.grid()
+            t.grid()
 
 
 if __name__ == '__main__':

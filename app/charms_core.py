@@ -193,19 +193,32 @@ def plan(D, ch1, items, target, delay=DELAY, limit=12, order='soon'):
         r = table[(p0 + k) % LOOP]
         if hit(r, target):
             if order == 'best':
-                kk = key(r)
+                kk = key([x for x in r if matches(x, target)])   # the same wanted item once, whatever comes with it
                 if kk in seen:
                     continue
                 seen.add(kk)
             hits.append((k, r))
-    count = len(hits) if order == 'soon' else sum(1 for r in table if hit(r, target))
     if order == 'best':
         hits.sort(key=lambda h: (tuple(-x for x in score(h[1], target)), h[0]))
-    best_points = {}
-    for i, _ in wanted(target):
-        best_points[i] = max((p for r in table for x in r if x['type'] == 'charm' for j, p in x['skills'] if j == i),
-                             default=None)
+    count, best_points = _stats(D, items, target, table)
     return {'now': now, 'hits': hits[:limit], 'count': count, 'best_points': best_points}
+
+
+_STATS = {}
+
+
+def _stats(D, items, target, table):
+    """good cycles in the loop and the highest points of each wanted skill: they don't depend on the current
+    cycle, so they are computed once per (items, target)"""
+    k = (tuple(items), repr(sorted(target.items())), id(table))
+    if k not in _STATS:
+        if len(_STATS) > 64:
+            _STATS.clear()
+        count = sum(1 for r in table if hit(r, target))
+        best = {i: max((p for r in table for x in r if x['type'] == 'charm' for j, p in x['skills'] if j == i),
+                       default=None) for i, _ in wanted(target)}
+        _STATS[k] = (count, best)
+    return _STATS[k]
 
 
 def from_live(mem):
