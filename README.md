@@ -44,6 +44,19 @@ The window is one cycle (33 ms): with practice and a save state to retry, it's w
 Only Dolphin's save states and frame advance are used: no cheat codes, no memory writes, no game changes.
 Why this works, and why it can't realistically be done by hand: [research.md](research.md).
 
+## Help test it
+
+This is a pre-release: the model and the timer work in simulation and against Dolphin's live memory, but the
+last step, the real result screen, still needs players. If you try it, please open an
+[issue](../../issues) with:
+
+- the app version and your system (Windows / Linux, x86-64 / ARM64), and the game version (RMHP08 / RMHE08);
+- the items you delivered, in order, and the *Cycles between A and the draw* value;
+- what the app showed as NOW (or the result you aimed at with the timer) and what you actually got;
+- with the timer: the early/late message it gave you.
+
+Even one try tells whether the delay of 4 cycles is right, so every report helps.
+
 ## Live reading
 
 | System | How it reads memory | Permissions |
