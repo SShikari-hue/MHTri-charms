@@ -102,8 +102,23 @@ Addresses (PAL / NTSC-U): system_w 0x8065AA60 / 0x806585E0 (channel 1 at +0x1A, 
 match its main.dol; PAL ones from the same code in the PAL main.dol (`tools/xref.py`, `tools/scan.py`).
 `tools/sim_test.py` checks the whole chain (recording, reload, timer, press detection) on a simulated game.
 
+## Verified on the real result screen (2026-12-17)
+
+PAL game, a player's save state taken during an offline quest, delivered pieces read from RAM as Mystery
+Charm, Rustshard x2, Shining Charm (appraised in that order). After recording and reloading a save state taken
+on the equipment page before A:
+
+- A pressed during cycle T is seen by the game on T + 1 (`Psw` held bit), and the equipment records are written
+  on T + 5: the 4-cycle delay of the decomp, after the one-cycle input delay.
+- The four `_EQUIP` records the game wrote (found in MEM2) matched the app's prediction field by field (talisman
+  type, slots, skill ids and points, weapon kind and id) in 5 of 5 tries: 3 frame-exact presses on different
+  targets and 2 with the press timer (error 0 cycles; one of them gave the aimed-for Anti-Theft +7 charm and a
+  Rusted Great Sword).
+
+A save state made from a Riivolution-patched game (e.g. an online-server patch) only replays with the same
+patch loaded: started from the plain disc the game hangs at the end of the quest.
+
 ## Not verified yet
 
-- The real result screen: that pressing A there gives exactly the recorded draw (simulated only). The app
-  measures the delay itself after each draw, and shows what was drawn.
 - Windows and macOS live reading follow the same approach as Dolphin Memory Engine but haven't been tested.
+- NTSC-U: addresses checked against its main.dol, not run.

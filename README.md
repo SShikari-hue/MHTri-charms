@@ -7,8 +7,8 @@ game's random number generator **live** from Dolphin's memory.
 > **Status (v0.2.0):** v0.1.0 gave wrong predictions: it assumed the generator advances exactly one step per
 > cycle, but the villagers draw from it too, at irregular times (and the press was counted one cycle early).
 > v0.2.0 records what really happens and uses Dolphin save states, which replay exactly, villagers included.
-> Checked in Dolphin (recording and replay) and on a simulated result screen; the real result screen still
-> needs players' reports.
+> **Verified on the real result screen** (PAL, Mystery + Shining Charm + 2 Rustshards): with a frame-exact
+> press and with the timer, the game produced exactly the predicted charms and weapons (5 of 5 tries).
 
 ![screenshot](app/docs/screenshot.png)
 
