@@ -48,6 +48,9 @@ Each of the 5400 starting values, in the order the game goes through them (one p
 
 ## Manipulating it without cheats or code changes
 
+*(v0.1.0 method, kept for the record: it assumed nothing else draws from channel 1, which is wrong; see the
+next section for what replaced it.)*
+
 What works with Dolphin's own features only (no cheat codes, no memory writes, no patched game):
 
 1. Reach the result screen, on the equipment page, make a **save state** and **pause**.
@@ -67,11 +70,40 @@ timer hit the target cycle and presses 45 ms off were detected as one cycle earl
 
 On a real console the generator can't be seen at all, so none of this applies there.
 
+## Why v0.1.0 got it wrong, and what replaced it
+
+Testers reported wrong predictions. Two causes, both found in the decomp and checked in Dolphin:
+
+- **The villagers draw from channel 1 too.** The game loop draws channel 1 once per cycle (`mh3_pad`, next to
+  the cycle counter `system_w+0x0C`), but the town and villager AI (`lb_npc`, `ai_npc`, ~100 call sites) also
+  call `ran_suu(1)`, and the result screen keeps them running. Measured in Loc Lac: 7 cycles out of 449
+  advanced by 2. So a target a few seconds ahead drifts by several steps, and a one-cycle window can be skipped
+  altogether. The old timer predicted up to 30 s ahead from the generator alone, and its draw detection
+  ("channel 1 jumped by more than one step") was fooled by the villagers.
+- **The press was counted one cycle early.** The result screen (`menu_result.cpp`) starts the appraisal when it
+  sees A (`select_mode` 0 -> 1) and fills the equipment grid when `equip_wait > 3`, i.e. 4 cycles after the cycle
+  that read A. But the pad is read at the start of a cycle, so A pressed during cycle F is seen on F + 1:
+  the draws are on F + 5, not F + 4.
+
+What replaced it: Dolphin replays a save state exactly, villagers included (two loads of the same state: 746
+of 746 cycles identical). The app samples channel 1 every millisecond and keeps, per timeline, the value at the
+end of each cycle. After the state is loaded again, the cycle counter is back on a recorded timeline and the
+draw value for every future cycle is known: it is the recorded value of the draw cycle, when that cycle
+advanced by exactly one step (otherwise a villager drew in it and the order is unknown: those cycles are
+skipped). The app also reads player 1's buttons (`Psw[0]+0x2C0`, A = 0x10) to see on which cycle the game
+took A, and the delivered pieces from the quest result work (`get_qResult_work()+0x304`: one (id, count) pair
+per item id, appraised pair by pair, so [440, 441, 440] is appraised as [440, 440, 441]).
+
+The equipment page's countdown is `120 * frame_scale` = 3600 cycles (2 minutes); when it runs out the grid is
+filled at once, so that is the longest useful recording.
+
+Addresses (PAL / NTSC-U): system_w 0x8065AA60 / 0x806585E0 (channel 1 at +0x1A, counter at +0x0C), Psw
+0x8065B7D0 / 0x80659350, q_result_work 0x8066C668 / 0x8066A1E8. NTSC-U ones come from the decomp (RMHE08) and
+match its main.dol; PAL ones from the same code in the PAL main.dol (`tools/xref.py`, `tools/scan.py`).
+`tools/sim_test.py` checks the whole chain (recording, reload, timer, press detection) on a simulated game.
+
 ## Not verified yet
 
-- The delay between pressing A and the draw (4 cycles from the decomp) has not been checked on the result
-  screen, and neither has the absence of other draws from channel 1 there. The delay setting exists for this:
-  one real try is enough to calibrate it.
-- The order in which several delivered items are processed is assumed to be the order you enter them.
-- North American version (RMHE08): addresses derived from the European ones.
+- The real result screen: that pressing A there gives exactly the recorded draw (simulated only). The app
+  measures the delay itself after each draw, and shows what was drawn.
 - Windows and macOS live reading follow the same approach as Dolphin Memory Engine but haven't been tested.

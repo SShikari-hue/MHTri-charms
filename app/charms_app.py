@@ -41,14 +41,29 @@ TEXT = {
         't_lost': 'Nessuna estrazione vista: eri sulla schermata dei risultati e hai premuto A?',
         't_close': 'Chiudi',
         'what': 'Cosa fare',
-        'h0': 'Senza fermare il gioco: premi "Avvia il timer" e premi A quando la barra tocca la linea (anche i bip '
-              'aiutano). Dopo ogni prova l\'app misura il tuo anticipo o ritardo e si corregge.',
-        'h1': 'Arriva alla schermata dei risultati della quest, sulla pagina dell\'equipaggiamento, e fai uno stato salvato '
-              '(Maiusc+F1). Metti in pausa Dolphin.',
-        'h2': 'Scegli un risultato qui sotto e avanza di un fotogramma alla volta (tasto "Frame Advance") finché "fra N cicli" '
-              'arriva a 0 e la riga diventa ADESSO. Poi tieni premuto A e avanza ancora di un fotogramma.',
-        'h3': 'Se esce altro, ricarica lo stato (F1): il risultato ottenuto dice di quanti cicli correggere "Cicli fra A e '
-              'l\'estrazione". Nessun trucco e nessuna modifica al gioco: solo stati salvati e avanzamento a fotogrammi.',
+        'h1': 'Arriva alla schermata dei risultati della quest, sulla pagina dell\'equipaggiamento, PRIMA di premere A, '
+              'e fai uno stato salvato (Maiusc+F1).',
+        'h2': 'Lascia andare il gioco senza premere niente: l\'app registra cosa succede a ogni ciclo (più aspetti, più '
+              'lontano vede; il conto alla rovescia della schermata dà fino a 2 minuti). Poi ricarica lo stato (F1).',
+        'h3': 'Ora i risultati sono esatti, al ciclo. Clicca un risultato per il timer e premi A quando la barra tocca '
+              'la linea, oppure metti in pausa e avanza di un fotogramma alla volta finché la riga dice ADESSO, poi tieni '
+              'premuto A e avanza ancora di un fotogramma.',
+        'h4': 'Se esce altro, ricarica lo stato: l\'app mostra in quale ciclo è avvenuta l\'estrazione e di quanto correggere '
+              '"Cicli fra A e l\'estrazione". Nessun trucco e nessuna modifica al gioco: solo stati salvati.',
+        'why': 'Perché registrare: anche gli abitanti del villaggio usano lo stesso generatore, a intervalli irregolari, '
+               'quindi i risultati futuri non si possono calcolare solo dal generatore. Ma uno stato salvato si ripete '
+               'identico, abitanti compresi.',
+        'rec': 'Registrazione: %d cicli in questa linea temporale. Ricarica lo stato salvato per i risultati esatti.',
+        'replay': 'Stato ricaricato: risultati esatti per i prossimi %d cicli (%.0f s).',
+        'est_title': 'Stima (non ancora registrato)', 'est_note': 'Stima dal solo generatore: gli abitanti la '
+               'spostano, quindi oltre pochi cicli non è affidabile. Segui i passi qui sotto.',
+        'exact_title': 'Risultati buoni (esatti)', 'frame': 'ciclo %d',
+        'from_game': 'Letti dal gioco: %s', 'manual': 'Oggetti (se non sei sulla schermata dei risultati)',
+        'drew': 'Ultima estrazione al ciclo %d: %s', 'drew_unknown': 'Ultima estrazione al ciclo %d.',
+        'pressed': 'A premuto al ciclo %d: estrazione %d cicli dopo.', 'delay_set': '"Cicli fra A e l\'estrazione" impostato a %d.',
+        'need_replay': 'Il timer serve risultati esatti: fai uno stato salvato, lascia registrare, ricarica.',
+        'no_hit_rec': 'Nessun risultato buono nei cicli registrati: lascia registrare più a lungo o allarga l\'obiettivo.',
+        'unsure': '%d cicli saltati: in quei cicli un abitante ha usato il generatore, il risultato non è certo.',
     },
     'en': {
         'items': 'Items you deliver (in order)', 'clear': 'Clear', 'none_yet': 'none: add at least one',
@@ -72,13 +87,26 @@ TEXT = {
         't_lost': 'No draw seen: were you on the result screen, and did you press A?',
         't_close': 'Close',
         'what': 'What to do',
-        'h0': 'Without stopping the game: press "Start timer" and press A when the bar touches the line (the beeps '
-              'help too). After each try the app measures how early or late you were and corrects itself.',
-        'h1': 'Reach the quest result screen, on the equipment page, and make a save state (Shift+F1). Pause Dolphin.',
-        'h2': 'Pick a result below and advance one frame at a time ("Frame Advance" hotkey) until "in N cycles" reaches 0 '
-              'and the row says NOW. Then hold A and advance one more frame.',
-        'h3': 'If you get something else, load the state (F1): what you got tells you how many cycles to correct '
-              '"Cycles between A and the draw". No cheats and no game changes: only save states and frame advance.',
+        'h1': 'Reach the quest result screen, on the equipment page, BEFORE pressing A, and make a save state (Shift+F1).',
+        'h2': 'Let the game run without pressing anything: the app records what happens on every cycle (the longer you '
+              'wait, the further ahead it sees; the screen\'s countdown gives up to 2 minutes). Then load the state (F1).',
+        'h3': 'Now the results are exact, to the cycle. Click a result for the timer and press A when the bar touches the '
+              'line, or pause and advance one frame at a time until the row says NOW, then hold A and advance one more frame.',
+        'h4': 'If you get something else, load the state again: the app shows on which cycle the draw happened and how much '
+              'to correct "Cycles between A and the draw". No cheats and no game changes: only save states.',
+        'why': 'Why record: the villagers use the same random generator, at irregular times, so future results can\'t be '
+               'computed from the generator alone. But a save state replays identically, villagers included.',
+        'rec': 'Recording: %d cycles on this timeline. Load the save state for exact results.',
+        'replay': 'State loaded: exact results for the next %d cycles (%.0f s).',
+        'est_title': 'Estimate (not recorded yet)', 'est_note': 'Estimate from the generator alone: the villagers shift '
+               'it, so beyond a few cycles it is not reliable. Follow the steps below.',
+        'exact_title': 'Good results (exact)', 'frame': 'cycle %d',
+        'from_game': 'Read from the game: %s', 'manual': 'Items (when you are not on the result screen)',
+        'drew': 'Last draw on cycle %d: %s', 'drew_unknown': 'Last draw on cycle %d.',
+        'pressed': 'A pressed on cycle %d: draw %d cycles later.', 'delay_set': '"Cycles between A and the draw" set to %d.',
+        'need_replay': 'The timer needs exact results: make a save state, let it record, load it.',
+        'no_hit_rec': 'No good result in the recorded cycles: let it record longer or widen the target.',
+        'unsure': '%d cycles skipped: a villager used the generator on them, the result is not certain.',
     },
 }
 
@@ -104,6 +132,8 @@ class CharmsApp(ui_kit.SaveApp):
         self._tim = None
         self._res = None
         self.timer = None
+        self.trk = None                           # cc.Tracker: records channel 1 cycle by cycle
+        self._plan = None
         super().__init__()
         ttk.Style(self).configure('Card.TCheckbutton', background=self.C['surface'])
         ttk.Style(self).map('Card.TCheckbutton', background=[('active', self.C['surface'])])
@@ -123,6 +153,13 @@ class CharmsApp(ui_kit.SaveApp):
                 'skill': s.get('skill'), 'points': s.get('points', 1), 'skill2': s.get('skill2'),
                 'points2': s.get('points2', 1), 'ancient': s.get('ancient', True), 'order': s.get('order', 'soon'),
                 'delay': s.get('delay', cc.DELAY), 'latency': s.get('latency', 0)}
+
+    def items(self, s=None):
+        """(items, read from the game?): the result screen's own list when there is one"""
+        got = (s or {}).get('delivered')
+        if got:
+            return got, True
+        return self.opts()['items'], False
 
     def target(self):
         o = self.opts()
@@ -148,7 +185,7 @@ class CharmsApp(ui_kit.SaveApp):
         box = self._ctl = self.card(self.body)
         first = next((w for w in (self._tim, self._res) if w is not None and w.winfo_exists()), None)
         box.pack(fill='x', pady=(0, 12), side='top', **({'before': first} if first else {}))
-        ttk.Label(box, text=self.t('items'), style='H2.TLabel').pack(anchor='w')
+        ttk.Label(box, text=self.t('manual'), style='H2.TLabel').pack(anchor='w')
         row = ttk.Frame(box, style='Card.TFrame', borderwidth=0)
         row.pack(anchor='w', fill='x', pady=(6, 4))
         for it in cc.CHARMS + cc.SHARDS:
@@ -210,14 +247,21 @@ class CharmsApp(ui_kit.SaveApp):
         ttk.Button(tr, text=self.t('reset'), command=lambda: self.set_opt(latency=0)).pack(side='left', padx=8)
 
     # ---- press timer
-    def start_timer(self, want=None):
+    def start_timer(self, pick=None):
+        """pick = (frame to press A on, results); None: the first exact good result at least 3 s ahead"""
         o = self.opts()
-        if not self.mem or not o['items']:
+        if not self.mem or self.trk is None:
             return
+        if pick is None:
+            p = self._plan
+            if p and p.get('exact'):
+                pick = next(((p['frame'] + k, r) for k, r in p['hits'] if k >= 90), None)
+            if pick is None:
+                self.flash(self.t('need_replay'))
+                return
         if self.timer:
             self.timer.stop = True
-        self.timer = cc.PressTimer(dm_attach, self.D, o['items'], self.target(), o['delay'], o['latency'],
-                                   want=want)
+        self.timer = cc.PressTimer(self.trk, pick[0], pick[1], o['delay'], o['latency'])
         self._beeps = set()
         if self._tim is not None:
             self._tim.destroy()
@@ -293,7 +337,18 @@ class CharmsApp(ui_kit.SaveApp):
         return cc.from_block(block)
 
     def from_live(self, mem):
-        return cc.from_live(mem)
+        s = cc.from_live(mem)
+        if s is None:
+            return None
+        if self.trk is None or not self.trk.alive:
+            self.trk = cc.Tracker(dm_attach)
+        f, ch1, line = self.trk.snapshot()
+        if f is not None:
+            s['frame'], s['ch1'] = f, ch1
+        s['line'] = line
+        s['rec'] = len(self.trk.line) if self.trk.line else 0
+        s['drew'] = self.trk.last_draw()
+        return s
 
     # ---- results: built once, then only their texts change (channel 1 changes 30 times a second)
     def _draw(self, model, ctx):
@@ -331,7 +386,8 @@ class CharmsApp(ui_kit.SaveApp):
         self._r_now.pack(anchor='w', fill='x', pady=(2, 0))
         lst = self.card(f)
         lst.pack(fill='x', pady=(12, 0))
-        ttk.Label(lst, text=self.t('next'), style='H2.TLabel').grid(row=0, column=0, columnspan=2, sticky='w')
+        self._r_title = ttk.Label(lst, text=self.t('next'), style='H2.TLabel')
+        self._r_title.grid(row=0, column=0, columnspan=2, sticky='w')
         self._r_info = ttk.Label(lst, text='', style='CardMuted.TLabel', wraplength=720, justify='left')
         self._r_info.grid(row=1, column=0, columnspan=2, sticky='w', pady=(0, 4))
         self._r_rows, self._r_res = [], [None] * 7
@@ -346,23 +402,46 @@ class CharmsApp(ui_kit.SaveApp):
         what = self.card(f)
         what.pack(fill='x', pady=(12, 0))
         ttk.Label(what, text=self.t('what'), style='H2.TLabel').pack(anchor='w', pady=(0, 4))
-        for k in ('h0', 'h1', 'h2', 'h3'):
+        for k in ('h1', 'h2', 'h3', 'h4', 'why'):
             ttk.Label(what, text='•  ' + self.t(k), style='Card.TLabel', wraplength=720, justify='left').pack(
                 anchor='w', pady=1)
 
     def click_row(self, i):
-        if self.mem and self._r_res[i]:
-            self.start_timer(want=cc.key(self._r_res[i]))
+        if self.mem and self._r_res[i] and self._r_res[i][0] is not None:
+            self.start_timer(pick=self._r_res[i])
 
     def update_results(self, s):
         C, L, o = self.C, self.lang, self.opts()
+        items, from_game = self.items(s)
+        desc = lambda res: '  ·  '.join(cc.describe(self.D, x, L) for x in res)
         if s.get('saved'):
             self._r_need.pack(anchor='w', pady=(0, 6), before=self._r_ch)
-            self._r_ch.configure(text=self.t('saved_ch', s['ch1']))
+            head = self.t('saved_ch', s['ch1'])
         else:
             self._r_need.pack_forget()
-            self._r_ch.configure(text=self.t('live_ch', s['ch1'], s['frame']))
-        if not o['items']:
+            head = self.t('live_ch', s['ch1'], s['frame'])
+            if s.get('line'):
+                n = max(s['line']) - s['frame']
+                head += '\n' + self.t('replay', n, n / 30.0)
+            elif s.get('rec'):
+                head += '\n' + self.t('rec', s['rec'])
+        if from_game:
+            head += '\n' + self.t('from_game', ', '.join(cc.item_name(self.D, it, L) for it in cc.game_order(items)))
+        drew = s.get('drew')
+        if drew and items:
+            f, v, press = drew
+            head += '\n' + (self.t('drew', f, desc(cc.appraise(self.D, v, items))) if v is not None
+                            else self.t('drew_unknown', f))
+            if press is not None:
+                head += '  ' + self.t('pressed', press, f - press)
+                if 1 <= f - press <= 12 and f - press != o['delay'] and drew != getattr(self, '_calibrated', None):
+                    self._calibrated = drew            # the game's own delay, measured: use it from now on
+                    self.settings['delay'] = f - press
+                    ui_kit.save_settings(self.KEY, self.settings)
+                    self.flash(self.t('delay_set', f - press))
+        self._r_ch.configure(text=head)
+        if not items:
+            self._plan = None
             self._r_now.configure(text='—', fg=C['muted'])
             self._r_info.configure(text='')
             for i, (b, t) in enumerate(self._r_rows):
@@ -370,11 +449,23 @@ class CharmsApp(ui_kit.SaveApp):
                 t.grid_remove()
             return
         tg = self.target()
-        p = cc.plan(self.D, s['ch1'], o['items'], tg, o['delay'], limit=7, order=o['order'])
-        desc = lambda res: '  ·  '.join(cc.describe(self.D, x, L) for x in res)
-        self._r_now.configure(text=desc(p['now']), fg=C['gold'] if cc.hit(p['now'], tg) else C['ink'])
-        if p['count']:
-            info = self.t('count', p['count'], 180.0 / p['count']) + ('  ' + self.t('click') if self.mem else '')
+        exact = bool(s.get('line'))
+        if exact:
+            p = cc.timeline_plan(self.D, s['line'], s['frame'], items, tg, o['delay'], limit=7, order=o['order'])
+            p['hits'] = [(k, r) for k, r in p['hits']]
+        else:
+            p = cc.plan(self.D, s['ch1'], items, tg, o['delay'], limit=7, order=o['order'])
+        p['exact'], p['frame'] = exact, s['frame']
+        self._plan = p
+        self._r_title.configure(text=self.t('exact_title') if exact else self.t('est_title'))
+        now = p['now']
+        self._r_now.configure(text=desc(now) if now else '?', fg=C['gold'] if now and cc.hit(now, tg) else C['ink'])
+        if exact:
+            info = self.t('click') if p['hits'] else self.t('no_hit_rec')
+            if p['unsure']:
+                info += '  ' + self.t('unsure', p['unsure'])
+        elif p['count']:
+            info = self.t('est_note') + '  ' + self.t('count', p['count'], 180.0 / p['count'])
         else:
             names = dict(cc.skill_names(self.D, L))
             need = dict(tg['skills'])
@@ -393,13 +484,15 @@ class CharmsApp(ui_kit.SaveApp):
                 t.grid_remove()
                 continue
             k, res = p['hits'][i]
-            self._r_res[i] = res
-            kind = 'gold' if k == 0 else 'accent' if k <= 90 else 'muted'
+            self._r_res[i] = ((s['frame'] + k) if exact else None, res)
+            kind = 'gold' if k == 0 else 'accent' if exact else 'muted'
             fg, bg = kinds[kind]
             b.configure(text=self.t('now_hit') if k == 0 else self.t('in1') if k == 1 else self.t('in', k),
-                        fg=fg, bg=bg, cursor='hand2' if self.mem else '')
+                        fg=fg, bg=bg, cursor='hand2' if exact else '')
             when = '' if k == 0 else (self.t('in_s', k / 30.0) if k < 1800 else '(%d:%02d)' % divmod(round(k / 30), 60))
-            t.configure(text='%s  %s' % (when, desc(res)), cursor='hand2' if self.mem else '')
+            if exact:
+                when = self.t('frame', s['frame'] + k) + ' ' + when
+            t.configure(text='%s  %s' % (when, desc(res)), cursor='hand2' if exact else '')
             b.grid()
             t.grid()
 

@@ -2,7 +2,7 @@
 """MHTri charms - what the charms and shards you deliver in Monster Hunter Tri will turn into, cycle by cycle,
 and how many cycles to wait for the result you want.
 
-Command-line twin of the app: same calculation (charms_core.plan), same live reading of Dolphin's RAM.
+Command-line twin of the app: same calculation (charms_core), same live reading of Dolphin's RAM.
 Works on Windows, Linux and macOS, with Dolphin (Flatpak, installed or portable), for the European (RMHP08)
 and North American (RMHE08) versions. Only Python 3 is needed.
 
@@ -15,12 +15,18 @@ and North American (RMHE08) versions. Only Python 3 is needed.
 Items: 440 Mystery Charm, 441 Shining Charm, 442 Timeworn Charm, 110 Rustshard, 111 Ancient Shard
 (names work too: mystery, shining, timeworn, rustshard, ancient).
 
-How to use it without cheats or game changes:
-  --timer   on the quest result screen (equipment page), counts down to the exact moment to press A for the
-            next good result, with beeps at -2, -1 and 0 s; afterwards it reads when the draw happened and
-            tells you how early or late you were, and the --latency value to use next time.
-  or        make a Dolphin save state and pause; frame-advance until the result you want shows "NOW", then
-            hold A and advance one more frame.
+How to use it (no cheats, no game changes, only Dolphin save states):
+  The villagers draw from the same random generator at irregular times, so what pressing A gives a few
+  seconds from now can't be computed from the generator alone. But a save state replays exactly, villagers
+  included. So, with --watch or --timer running:
+  1. on the quest result screen, equipment page, BEFORE pressing A, make a save state (Shift+F1);
+  2. let the game run without pressing anything: the tool records every cycle (up to the screen's 2 minutes);
+  3. load the state (F1): the list is now exact, cycle by cycle.
+  --timer   then counts down to the moment to press A for the next good result (beeps at -2, -1, 0 s); after
+            the press it reads on which cycle the game saw A and when the draw happened, and tells you how
+            early or late you were and the --latency value to use next time.
+  or        pause, frame-advance until the result shows "NOW", then hold A and advance one more frame.
+  The charms on the result screen are read from the game; --items is only used elsewhere.
 """
 import argparse, json, os, sys, time
 
@@ -91,6 +97,7 @@ class Source:
 
     def __init__(self, a):
         self.a, self.mem, self.mac_denied = a, None, False
+        self.trk = None                         # cc.Tracker: records channel 1 cycle by cycle
 
     def read(self):
         if self.mem and not self.mem.alive():
@@ -106,6 +113,14 @@ class Source:
         if self.mem:
             st = cc.from_live(self.mem)
             if st:
+                if self.trk is None or not self.trk.alive:
+                    self.trk = cc.Tracker(attach)
+                f, ch1, line = self.trk.snapshot()
+                if f is not None:
+                    st['frame'], st['ch1'] = f, ch1
+                st['line'] = line
+                st['rec'] = len(self.trk.line) if self.trk.line else 0
+                st['drew'] = self.trk.last_draw()
                 st['source'] = 'Live from Dolphin (%s)' % self.mem.game.decode()
                 return st, None
         path = self.a.save or (lambda s: s[0]['path'] if s else None)(
@@ -121,8 +136,29 @@ class Source:
         return st, None
 
 
+def attach():
+    m = dm.attach()
+    if m is None:
+        raise RuntimeError('Dolphin is not running the game')
+    return m
+
+
+def plan_for(st, a, target, items, limit):
+    """exact plan from the replayed timeline when there is one, otherwise the estimate"""
+    D = data()
+    if st.get('line'):
+        p = cc.timeline_plan(D, st['line'], st['frame'], items, target, a.delay, limit=limit, order=a.order)
+        p['exact'] = True
+    else:
+        p = cc.plan(D, st['ch1'], items, target, a.delay, limit=limit, order=a.order)
+        p['exact'] = False
+    return p
+
+
 def show(st, a, target, items):
     D = data()
+    if st.get('delivered'):
+        items = st['delivered']
     who = ('  ·  ' + st['name']) if st.get('name') else ''
     print(INK('● ' + st['source'], GREEN if not st.get('saved') else DIM) + who)
     if st.get('saved'):
@@ -131,15 +167,37 @@ def show(st, a, target, items):
         print(INK('Channel 1 in the save = %d' % st['ch1'], DIM))
     else:
         print(INK('Channel 1 = %d  ·  cycle %d' % (st['ch1'], st['frame']), DIM))
-    print(INK('Items: %s   delay: %d cycles' % (', '.join(cc.item_name(D, i) for i in items), a.delay), DIM))
-    p = cc.plan(D, st['ch1'], items, target, a.delay, limit=a.count, order=a.order)
+        if st.get('line'):
+            n = max(st['line']) - st['frame']
+            print(INK('State loaded: exact results for the next %d cycles (%.0f s).' % (n, n / 30.0), GREEN))
+        else:
+            print(INK('Recording: %d cycles on this timeline. Make a save state on the result screen before pressing '
+                      'A, let it run, then load it: the results become exact.' % st.get('rec', 0), ORANGE))
+    print(INK('Items%s: %s   delay: %d cycles' % (' (read from the game)' if st.get('delivered') else '',
+                                                 ', '.join(cc.item_name(D, i) for i in cc.game_order(items)),
+                                                 a.delay), DIM))
     desc = lambda res: '  ·  '.join(cc.describe(D, x) for x in res)
+    if st.get('drew'):
+        f, v, press = st['drew']
+        print(INK('Last draw on cycle %d%s' % (f, (': ' + desc(cc.appraise(D, v, items))) if v is not None else '.'),
+                  DIM))
+        if press is not None:
+            print(INK('  A pressed on cycle %d: the draw came %d cycles later%s' % (
+                press, f - press, '' if f - press == a.delay else ' (use --delay %d)' % (f - press)),
+                GREEN if f - press == a.delay else ORANGE))
+    p = plan_for(st, a, target, items, a.count)
     print()
     print(INK('If you press A on this cycle:', DIM))
-    print('  ' + INK(desc(p['now']), GOLD if cc.hit(p['now'], target) else BOLD))
+    print('  ' + (INK(desc(p['now']), GOLD if cc.hit(p['now'], target) else BOLD) if p['now'] else '?'))
     print()
-    print(INK('Good results%s:' % (' (strongest first)' if a.order == 'best' else ''), BOLD))
-    if p['count']:
+    print(INK('Good results%s%s:' % (' (exact)' if p['exact'] else ' (ESTIMATE: villagers shift it, see above)',
+                                     ' (strongest first)' if a.order == 'best' else ''), BOLD))
+    if p['exact']:
+        if not p['hits']:
+            print('  No good result in the recorded cycles: let it record longer or widen the target.')
+        if p['unsure']:
+            print(INK('  %d cycles skipped: a villager used the generator on them.' % p['unsure'], DIM))
+    elif p['count']:
         print(INK('  %d good cycles out of 5400 (one every %.1f s on average). --timer --pick N times result N.' % (
             p['count'], 180.0 / p['count']), DIM))
     else:
@@ -155,14 +213,15 @@ def show(st, a, target, items):
         when = INK('%-15s' % 'NOW', GOLD) if k == 0 else \
             INK('%-15s' % ('in %d cycle%s' % (k, '' if k == 1 else 's')), ORANGE if k <= 30 else DIM)
         secs = '' if k == 0 else ('%.1fs' % (k / 30.0) if k < 1800 else '%d:%02d' % divmod(round(k / 30), 60))
-        print('  %2d. %s %6s  %s' % (n, when, secs, desc(res)))
+        at = ('cycle %d ' % (st['frame'] + k)) if p['exact'] else ''
+        print('  %2d. %s %6s  %s%s' % (n, when, secs, at, desc(res)))
 
 
 def watch(a, src, target, items):
     last = None
     while True:
         st, msg = src.read()
-        key = (st['ch1'], st.get('saved')) if st else msg
+        key = (st['ch1'], st.get('frame'), st.get('saved'), bool(st.get('line'))) if st else msg
         if key != last:
             last = key
             clear()
@@ -177,25 +236,37 @@ def watch(a, src, target, items):
 
 def run_timer(a, target, items):
     D = data()
-
-    def attach():
-        m = dm.attach()
-        if m is None:
-            raise RuntimeError
-        return m
     try:
         if dm.attach() is None:
             sys.exit('--timer needs the game running in Dolphin.')
     except PermissionError:
         sys.exit('macOS does not allow reading Dolphin\'s memory: run this with sudo.')
-    want = None
-    if a.pick:
+    trk = cc.Tracker(attach)
+    print('Recording. On the result screen (equipment page, before pressing A): make a save state, let the game '
+          'run, then load the state. Waiting for the reload...', flush=True)
+    try:
+        while True:
+            f, ch1, line = trk.snapshot()
+            if line and max(line) - f > a.lead * 30 + a.delay + 2:
+                break
+            time.sleep(0.05)
         st = cc.from_live(attach())
-        hits = cc.plan(D, st['ch1'], items, target, a.delay, limit=a.count, order=a.order)['hits']
-        if not 1 <= a.pick <= len(hits):
-            sys.exit('--pick must be between 1 and %d (the numbers in the list)' % len(hits))
-        want = cc.key(hits[a.pick - 1][1])
-    tm = cc.PressTimer(attach, D, items, target, a.delay, a.latency, a.lead, want=want)
+        if st.get('delivered'):
+            items = st['delivered']
+        p = cc.timeline_plan(D, line, f, items, target, a.delay, limit=10 ** 6, order=a.order)
+        far = [(f + k, r) for k, r in p['hits'] if k >= a.lead * 30]
+        if a.pick:
+            if not 1 <= a.pick <= len(p['hits']):
+                sys.exit('--pick must be between 1 and %d' % len(p['hits']))
+            k, r = p['hits'][a.pick - 1]
+            pick = (f + k, r)
+        elif far:
+            pick = far[0]
+        else:
+            sys.exit('No good result in the recorded cycles: let it record longer or widen the target.')
+    except KeyboardInterrupt:
+        return
+    tm = cc.PressTimer(trk, pick[0], pick[1], a.delay, a.latency)
     print('Measuring Dolphin\'s clock...', flush=True)
     beeps = set()
     try:

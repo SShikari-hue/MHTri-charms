@@ -1,3 +1,5 @@
 __pycache__/
 app/build/
 app/dist/
+.regions/
+.sbx/

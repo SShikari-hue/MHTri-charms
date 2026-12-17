@@ -4,58 +4,59 @@ An app for Monster Hunter Tri (Wii, Dolphin) that shows **what the charms and sh
 into**, cycle by cycle, and **how many cycles to wait** for the charm or ancient weapon you want. It reads the
 game's random number generator **live** from Dolphin's memory.
 
-> **Status:** the prediction model comes from the game code and matches it on every value, and the generator
-> was measured live in Dolphin, but no charm has been checked against the result screen yet. Treat it as a
-> beta: the first try tells you whether the delay needs calibrating (see below).
+> **Status (v0.2.0):** v0.1.0 gave wrong predictions: it assumed the generator advances exactly one step per
+> cycle, but the villagers draw from it too, at irregular times (and the press was counted one cycle early).
+> v0.2.0 records what really happens and uses Dolphin save states, which replay exactly, villagers included.
+> Checked in Dolphin (recording and replay) and on a simulated result screen; the real result screen still
+> needs players' reports.
 
 ![screenshot](app/docs/screenshot.png)
 
 ## Usage
 
 1. Download the file for your system from the [*Releases*](../../releases) page and run it (nothing to install).
-2. Add the items you are delivering, in order: Mystery, Shining or Timeworn Charm, Rustshard, Ancient Shard.
+2. On the quest result screen the app reads the charms and shards you are delivering from the game. Elsewhere
+   you can add them by hand (Mystery, Shining or Timeworn Charm, Rustshard, Ancient Shard).
 3. Set what you want: minimum slots and up to two skills with their minimum points (both on the same charm),
    or, for shards, ancient weapons only.
 4. With the game running in Dolphin the app shows what you get if you press A on the current cycle and the
-   good results, with how many cycles (1/30 s each) away they are. *Order: soonest* lists them in time order;
-   *best* searches the whole 3-minute loop and puts the strongest first (more points in the wanted skills,
-   then more slots), each with the time until it comes up.
+   good results, with how many cycles (1/30 s each) away they are. Until you reload a save state (see below)
+   this is only an **estimate**; after it, it is **exact**. *Order: soonest* lists them in time order; *best*
+   puts the strongest first (more points in the wanted skills, then more slots).
 5. It also says how often the target comes up, and when a target can't come out at all (the generator only
    reaches about 30% of the charms in the game's tables) it shows the highest points actually reachable.
 
 ## How to get the result you want (no cheats)
 
-**With the timer (game keeps running).** On the quest result screen, on the equipment page, press
-**Start timer**, or click a result in the list to aim at that one. The app takes the next good result at
-least 3 seconds away (or the next time the clicked one comes up) and counts down to the exact moment
-to press A, with a bar sliding towards a line and beeps at -2, -1 and 0 s. Press A when the bar touches the
-line. Right after, it reads from Dolphin's memory on which cycle the draw happened and tells you if you were
-early or late, and by how many milliseconds; your latency is corrected automatically for the next try.
-The window is one cycle (33 ms): with practice and a save state to retry, it's within reach.
+The villagers use the same random generator as the charms, at irregular times, so what A gives a few seconds
+from now can't be computed from the generator alone. But a Dolphin save state replays exactly, villagers
+included, so the app records the game and then knows the future:
 
-**With frame advance (exact).**
-
-1. On the quest result screen, on the equipment page, make a Dolphin save state (Shift+F1) and pause.
-2. Advance one frame at a time (Dolphin's "Frame Advance" hotkey) until the result you want says **NOW**.
-3. Hold A and advance one more frame.
-4. If you get something else, load the state (F1): find what you got in the list and adjust *Cycles between A
-   and the draw* by the difference. This only needs doing once.
+1. On the quest result screen, on the equipment page, **before pressing A**, make a save state (Shift+F1).
+2. Let the game run without pressing anything. The app records every cycle; the longer you wait, the further
+   ahead it sees (the screen's own countdown gives up to 2 minutes).
+3. Load the state (F1). The app says *State loaded: exact results for the next N cycles* and the list shows the
+   good results with the exact cycle to press A on.
+4. Then either:
+   - **Timer:** click a result (or *Start timer* for the next one at least 3 s away) and press A when the bar
+     touches the line (beeps at -2, -1 and 0 s). The app reads on which cycle the game saw A and tells you if
+     you were early or late; your latency is corrected for the next try. The window is one cycle (33 ms).
+   - **Frame advance (exact):** pause, advance one frame at a time until the result says **NOW**, then hold A
+     and advance one more frame.
+5. After the draw the app shows what was drawn and how many cycles after A it happened; if that differs from
+   *Cycles between A and the draw* it corrects the setting by itself. Missed? Load the state and try again.
 
 Only Dolphin's save states and frame advance are used: no cheat codes, no memory writes, no game changes.
 Why this works, and why it can't realistically be done by hand: [research.md](research.md).
 
 ## Help test it
 
-This is a pre-release: the model and the timer work in simulation and against Dolphin's live memory, but the
-last step, the real result screen, still needs players. If you try it, please open an
-[issue](../../issues) with:
+If you try it, please open an [issue](../../issues) with:
 
 - the app version and your system (Windows / Linux, x86-64 / ARM64), and the game version (RMHP08 / RMHE08);
-- the items you delivered, in order, and the *Cycles between A and the draw* value;
-- what the app showed as NOW (or the result you aimed at with the timer) and what you actually got;
-- with the timer: the early/late message it gave you.
-
-Even one try tells whether the delay of 4 cycles is right, so every report helps.
+- whether you reloaded a save state (the app said *exact results*) and what the app showed for the cycle you
+  pressed on, or the result you aimed at with the timer;
+- what you actually got, and the *Last draw* / *A pressed on cycle* line the app showed after it.
 
 ## Live reading
 
@@ -66,7 +67,8 @@ Even one try tells whether the delay of 4 cycles is right, so every report helps
 | macOS | `task_for_pid` | must be started with `sudo` from Terminal |
 
 When the game isn't running, the app shows the results from the value stored in your save, i.e. right after
-loading it. Versions: European RMHP08 (measured), American RMHE08 (addresses derived, not verified).
+loading it. Versions: European RMHP08 (measured in Dolphin), American RMHE08 (addresses checked against its
+executable). The Japanese version is a different build and isn't supported.
 
 ## Downloads
 
@@ -87,8 +89,8 @@ On Linux: `chmod +x MHTri-charms-linux-*.AppImage`, then double-click it (works 
     python charms_portable.py --items 442 --skill attack --points 5 --order best   strongest first
     python charms_portable.py --items 110 --watch                    Rustshard: next ancient weapons
 
-    python charms_portable.py --items 442 --slots 3 --timer          countdown to the moment to press A
-    python charms_portable.py --items 442 --skill attack --order best --timer --pick 2   timer on result 2
+    python charms_portable.py --slots 3 --timer          records, waits for the state reload, then counts down
+    python charms_portable.py --skill attack --order best --timer --pick 2   timer on result 2
 
 `--help` lists the other options (`--skill2`, `--points2`, `--latency`, `--delay`, `--count`, `--any-weapon`, `--seed`, `--save`...).
 
