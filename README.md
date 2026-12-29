@@ -66,6 +66,7 @@ If you try it, please open an [issue](../../issues) with:
 | Windows | `ReadProcessMemory` on the Dolphin process | none |
 | macOS | `task_for_pid` | must be started with `sudo` from Terminal |
 
+With several Dolphins open, the app uses the one where the game is moving, not one that is paused or frozen.
 When the game isn't running, the app shows the results from the value stored in your save, i.e. right after
 loading it. Versions: European RMHP08 (measured in Dolphin), American RMHE08 (addresses checked against its
 executable). The Japanese version is a different build and isn't supported.
